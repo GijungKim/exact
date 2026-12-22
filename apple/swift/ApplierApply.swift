@@ -1,8 +1,6 @@
 import UIKit
 
 extension SessionView {
-  private func collectAutofocus<T>(_ node: T, replacing old: T?, into ids: inout [UInt32]) {}
-
   @discardableResult
   func apply(_ revision: Revision) throws -> [UInt32] {
     #if REPORTS
@@ -94,6 +92,7 @@ extension SessionView {
     #if SCROLL || NOTES
       var translated = Set<UInt32>()
     #endif
+    var moving = false
     let shapeFlags = viewShapeFlags() | SceneFlag.stickyTopHeader
     for n in revision.nodes {
       let old = snapshot.node(n.node)
@@ -129,7 +128,10 @@ extension SessionView {
         }
       #endif
       guard !sameChildren else { continue }
-      for child in children where snapshot.parent(child) != Int64(n.node) {
+      for child in children {
+        let parent = snapshot.parent(child)
+        guard parent != Int64(n.node) else { continue }
+        noteMountMove(self, child, parent, &moving)
         geometry.append(child)
         movedChildren.append(child)
       }
@@ -143,6 +145,7 @@ extension SessionView {
     }
     let newRoots = Array(revision.children.prefix(Int(header.roots)))
     let movedRoots = newRoots.filter { snapshot.parent($0) >= 0 }
+    let movingRoot = !movedRoots.isEmpty
     geometry += movedRoots
     #if CANVAS_DEVELOPMENT
       let oldRoots = snapshot.all.filter {
@@ -311,6 +314,8 @@ extension SessionView {
         removedEntries, replacing: whole ? oldEntries : [], with: snapshot,
         animated: prevAnim && !whole)
     #endif
+    // UIKit validates visibility and order when the menu opens. Only its bindings need rebuilding.
+    updateShortcutMenu(revision, whole, generations)
     retainDepartingDialogLayers(self, replaced: generations, animated: prevAnim && !whole)
     defer { clearDepartingLayers() }
     var touched = Set(revision.presented)
@@ -538,7 +543,8 @@ extension SessionView {
       orderIndex = [:]
       orderKeeps.removeAll(keepingCapacity: true)
       var (lastView, lastLayer) = ([ObjectIdentifier: UIView](), [ObjectIdentifier: CALayer]())
-      for id in mountOrder(ordered + tailOrdered + frames)
+      for id in mountOrder(
+        movingMountRoots(self, ordered + tailOrdered + frames, moving, movingRoot))
       where frameSet.contains(id) || orderSet.contains(id) || tailSet.contains(id) {
         let framing = frameSet.contains(id)
         #if SCROLL || NOTES
@@ -1077,7 +1083,18 @@ extension SessionView {
       func entryPlacement(_ node: UInt32) {
         guard let entry = entryByNode[node], let c = controllers[entry.visit] else { return }
         // The reported root already carries the controller's offset.
-        let rect: CGRect = acceptsOwner(self, entry.route) ? .zero : entryContent(entry)
+        let reported = acceptsOwner(self, entry.route)
+        let rect: CGRect = reported ? .zero : entryContent(entry)
+        if !reported && entry.column == 0 && entry.modal_group == 0 && node != entry.outlet {
+          var ancestor = snapshot.parent(node)
+          var origin = frame.origin
+          while ancestor != Int64(entry.outlet), let box = snapshot.node(ancestor) {
+            origin.x += CGFloat(box.x)
+            origin.y += CGFloat(box.y)
+            ancestor = snapshot.parent(ancestor)
+          }
+          if ancestor == Int64(entry.outlet) { frame.origin = origin }
+        }
         (parent, frame.origin.x) = (c.view, frame.origin.x + rect.minX)
         frame.origin.y += rect.minY
       }
@@ -1257,7 +1274,9 @@ extension SessionView {
         }
         var resolved = stripBacking(object, backing)
         #if APPEARANCE && SCROLL && VIEWPORT && NAV_CHROME
-          if object is SceneScroll {
+          if object is SceneScroll
+            || (object is SceneBox && target is SceneContent && target.tag == object.tag)
+          {
             resolved = titleBacking(id, target, resolved)
           }
         #endif
@@ -1316,6 +1335,12 @@ extension SessionView {
     #endif
     return target
   }
+
+  private func collectAutofocus<T>(_ node: T, replacing old: T?, into ids: inout [UInt32]) {}
+}
+private func noteMountMove(_: some UIView, _: UInt32, _: Int64, _: inout Bool) {}
+private func movingMountRoots(_: some UIView, _ ids: [UInt32], _: Bool, _: Bool) -> [UInt32] {
+  ids
 }
 private func prepareRowRasterApply(
   _: some UIView, _: Snapshot, _: inout Set<UInt32>, _: inout Set<UInt32>, _: inout [UInt32],

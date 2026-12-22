@@ -1019,8 +1019,10 @@ where
         } = &mut event
         {
             let node = match **input {
-                Event::Press { node } | Event::Text { node, .. } => node,
-                Event::Field { node, .. } => node,
+                Event::Press { node }
+                | Event::MousePress { node, .. }
+                | Event::Text { node, .. }
+                | Event::Field { node, .. } => node,
                 _ => {
                     #[cfg(not(exact_core_no_std))]
                     self.finish_timed_arrival(false);
@@ -1456,6 +1458,8 @@ mod kept_answers_tests;
 mod kept_tests;
 #[cfg(test)]
 mod routing_tests;
+#[cfg(all(test, exact_native))]
+mod scene_wide_tests;
 #[cfg(all(test, exact_native))]
 mod selection_tests;
 #[cfg(all(test, debug_assertions))]

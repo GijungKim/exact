@@ -3,6 +3,8 @@ use crate::windows_host as android;
 use std::cell::RefCell;
 use std::process::Command;
 
+mod interactive;
+
 fn prepare_stage(sdk: &Sdk, stage: &Path) {
     fs::create_dir_all(stage.join("unstripped")).unwrap();
     let ndk = sdk.strip.parent().unwrap().parent().unwrap();
@@ -203,6 +205,64 @@ const PARAGRAPH: &str = r##"column padding=24 background-color="#ffffff":
         text "Red " color="#d02020" font-size=24 font-weight=700
         text "Blue" color="#2040d0" font-size=36 font-style="italic""##;
 
+const VISUALS: &str = r##"column padding=24 background-color="#ffffff" gap=16:
+      view height=96 background-image="linear-gradient(to right, #ff0000, #0000ff)"
+      text "A balanced heading for a narrow screen" width=240 font-size=24 text-wrap="balance"
+      text "These words should reach both edges of the first line and wrap onto the next." width=240 font-size=18 text-align="justify"
+      text "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789" width=180 font-size=18 overflow-wrap="anywhere""##;
+
+#[test]
+fn seeded_source_selects_visuals_independently() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = crate::workspace().unwrap().join(android::KOTLIN);
+    for (body, gradient, tier2) in [
+        (r#"text "Hello""#, false, false),
+        (
+            r##"view background-image="linear-gradient(#fff, #000)""##,
+            true,
+            false,
+        ),
+        (r#"text "Title" text-wrap="balance""#, false, true),
+        (r#"text "Words" text-align="justify""#, false, true),
+        (r#"text "Long" overflow-wrap="anywhere""#, false, true),
+        (VISUALS, true, true),
+    ] {
+        let plan = hello_plan(dir.path(), body);
+        check_resource_plan(None, &plan).unwrap();
+        let features = Features::for_plan(&plan);
+        let sources = features.kotlin_sources(&root, dir.path()).unwrap();
+        let has = |name: &str| sources.iter().any(|p| p.ends_with(name));
+        assert_eq!(has("ExactGradientsStub.kt"), !gradient);
+        assert_eq!(has("gradients/ExactGradients.kt"), gradient);
+        assert_eq!(has("Tier2HostStub.kt"), !tier2);
+        for name in [
+            "Tier2Shaper.kt",
+            "tier2/Tier2Host.kt",
+            "tier2/ExglWire.kt",
+            "tier2/GlyphTextRenderer.kt",
+        ] {
+            assert_eq!(has(name), tier2, "{body}: {name}");
+        }
+        for flag in ["--cfg=exact_tier2_text", "--cfg=exact_typography"] {
+            assert_eq!(features.link_flags.contains(&flag), tier2, "{body}");
+        }
+    }
+    for body in [
+        format!("{PARAGRAPH}\n      text \"Title\" text-wrap=\"balance\""),
+        format!("{PARAGRAPH} background-image=\"linear-gradient(#fff, #000)\""),
+        r##"text "Title" background-image="linear-gradient(#fff, #000)""##.into(),
+        r##"view background-image="radial-gradient(#fff, #000)""##.into(),
+    ] {
+        check_resource_plan(None, &hello_plan(dir.path(), &body)).unwrap_err();
+    }
+}
+
+#[test]
+#[ignore = "requires Android SDK, JDK, Kotlin, pinned Android Rust target and offline Cargo dependencies"]
+fn source_build_packages_visuals_from_checkout() {
+    build_source_fixture(VISUALS, "EXACT_ANDROID_VISUALS_APK");
+}
+
 const THEME: &str = r##"column background-color="Canvas" padding=16:
       text "System" font="-exact-title1" color="CanvasText"
       view background-color="AccentColor" height=64
@@ -299,6 +359,16 @@ fn build_source_fixture(body: &str, export: &str) {
         .find(|entry| entry.name == HYBRID_LIB)
         .unwrap();
     let signature = b"(Ljava/lang/String;FIIZFFZFI[F[B)V\0";
+    for marker in [
+        b"Lexact/android/ExactGradients$Entry;".as_slice(),
+        b"Lexact/android/Tier2Shaper;",
+        b"Java_exact_android_Native_invalidateTier2Env",
+    ] {
+        assert_eq!(
+            bytes.windows(marker.len()).any(|w| w == marker),
+            body == VISUALS
+        );
+    }
     assert_eq!(
         lib.data.windows(signature.len()).any(|w| w == signature),
         body == PARAGRAPH
@@ -321,6 +391,38 @@ fn build_source_fixture(body: &str, export: &str) {
 }
 
 #[test]
+fn seeded_installed_recipe_checks_the_app_before_fetching_the_host() {
+    let dir = tempfile::tempdir().unwrap();
+    let core = dir.path();
+    let example = core.join("examples/hello");
+    let recipe = core.join("android");
+    let app = core.join("my-app");
+    for path in [&example, &recipe, &app] {
+        fs::create_dir_all(path).unwrap();
+    }
+    let plan = hello_plan(&example, r#"text "Hello world""#).encode();
+    let archive = crate::hybrid_fixture::build_zip(&[(HYBRID_PLAN, &plan, 0)], false);
+    fs::write(recipe.join("unsigned.apk"), archive).unwrap();
+    android::check_installed(core, None).unwrap();
+
+    write_app(&app, r#"text "Installed""#);
+    let config = app.join("app.json");
+    let mut manifest = serde_json::json!({"app":{"id":"com.example.myapp","name":"My app"}});
+    fs::write(&config, manifest.to_string()).unwrap();
+    let check = || android::check_installed(core, Some(&app));
+    check().unwrap();
+    assert!(android::compile(&app, Some(&recipe), true)
+        .err()
+        .unwrap()
+        .contains("Restage"));
+    manifest["host"]["android"]["minSdkVersion"] = 31.into();
+    fs::write(&config, manifest.to_string()).unwrap();
+    assert!(check().unwrap_err().contains("requires API 29"));
+    write_app(&app, r#"text "Installed" font-size=24"#);
+    assert!(check().unwrap_err().contains("Restage"));
+}
+
+#[test]
 fn seeded_relink_keeps_program_and_rejects_stale_payloads() {
     use crate::hybrid_fixture::{build_zip, compile_android_plan_bytes};
     let app = |text: &str| {
@@ -335,7 +437,7 @@ fn seeded_relink_keeps_program_and_rejects_stale_payloads() {
     let flex = compile_android_plan_bytes(&grid.replace("grid", "flex"));
     let stage = build_zip(&[(HYBRID_PLAN, &flex, 0)], false);
     let changed = Plan::decode(&compile_android_plan_bytes(grid)).unwrap();
-    assert!(check_plan(&stage, &changed)
+    assert!(check_plan(&stage, &changed, false)
         .unwrap_err()
         .contains("Restage"));
     let bytes = app("Before");
@@ -345,20 +447,29 @@ fn seeded_relink_keeps_program_and_rejects_stale_payloads() {
     let mut undercounted = build_zip(&[before, ("classes.dex", b"old", 0)], false);
     let counts = undercounted.len() - 14;
     undercounted[counts..counts + 4].copy_from_slice(&[1, 0, 1, 0]);
-    assert_eq!(check_plan(&undercounted, &after).unwrap_err(), INVALID_ZIP);
+    assert_eq!(
+        check_plan(&undercounted, &after, false).unwrap_err(),
+        INVALID_ZIP
+    );
     let clean = build_zip(&[before, (HYBRID_ADMISSION, b"{}", 0)], false);
-    check_plan(&clean, &after).unwrap();
+    check_plan(&clean, &after, false).unwrap();
+    assert!(check_plan(&stage, &changed, true).is_err());
     for extra in [
         "classes.dex",
         "lib/arm64-v8a/other.so",
         "assets/app.ibc",
         HYBRID_PLAN,
     ] {
-        assert!(check_plan(&build_zip(&[before, (extra, b"old", 0)], false), &after).is_err());
+        assert!(check_plan(
+            &build_zip(&[before, (extra, b"old", 0)], false),
+            &after,
+            false
+        )
+        .is_err());
     }
     let other =
         compile_android_plan_bytes("component App:\n  view:\n    column:\n      text \"After\"\n");
-    assert!(check_plan(&clean, &Plan::decode(&other).unwrap()).is_err());
+    assert!(check_plan(&clean, &Plan::decode(&other).unwrap(), false).is_err());
 }
 
 #[test]
@@ -737,7 +848,9 @@ fn seeded_source_selects_kotlin_sources_by_plan() {
         let colours = matches!(body, THEME | ROLE);
         let named = matches!(body, THEME | TITLE);
         let plan = hello_plan(dir.path(), body);
-        let sources = kotlin_sources(&root, dir.path(), &Features::for_plan(&plan)).unwrap();
+        let sources = Features::for_plan(&plan)
+            .kotlin_sources(&root, dir.path())
+            .unwrap();
         let has = |name: &str| sources.iter().any(|p| p.ends_with(name));
         assert_eq!(has("Paragraph.kt"), paragraphs);
         assert_eq!(has("ParagraphStub.kt"), !paragraphs);
