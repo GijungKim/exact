@@ -10,6 +10,7 @@ import java.nio.ByteBuffer
 class ExactVectorRenderer(
     @Suppress("UNUSED_PARAMETER") assets: AssetManager,
 ) {
+    internal var activeCatalogue: (() -> ByteArray?)? = null
     fun attach(@Suppress("UNUSED_PARAMETER") scene: SceneState) {}
     fun clear() {}
     fun removeNode(@Suppress("UNUSED_PARAMETER") nodeId: Int) {}

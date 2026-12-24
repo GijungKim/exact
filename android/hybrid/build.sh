@@ -59,10 +59,6 @@ if [ "$origin_set" = "1" ]; then
     fi
 fi
 
-if [ -f "$app_dir/delivery.json" ]; then
-    echo "warning: The Android hybrid builder omits delivery.json, so this build cannot receive signed updates. See toolchain/guides/app.md." >&2
-fi
-
 pkg_override=$pkg
 if [ -f "$app_dir/app.json" ]; then
     if [ -z "$pkg" ]; then
@@ -540,6 +536,16 @@ fi
 if [ "$profile" = host-dev ]; then
     rustflags="--cfg exact_android_diagnostics $rustflags"
 fi
+has_delivery=0
+if [ -e "$app_dir/delivery.json" ]; then
+    if [ "$use_core:$has_ibc:$has_open_url" != "1:1:0" ] || [ -n "$world_game" ] || [ -e "$stage/assets/launch.exls" ]; then
+        echo "Android delivery needs a standalone --core app with app.ibc and no open-url, world or baked launch requests" >&2
+        exit 1
+    fi
+    host_tool exact-android-tool stage-hybrid-delivery "$app_dir" "$stage/assets" "$allow_cleartext"
+    has_delivery=1
+    rustflags="--cfg exact_hybrid_delivery $rustflags"
+fi
 cargo_feature_flags=""
 if [ "$back_to_first_tab" = "1" ]; then
     cargo_feature_flags="--features back-to-first-tab"
@@ -559,7 +565,8 @@ for option in \
     "$has_ibc:ibex-carrier" \
     "$has_clipboard:clipboard-writer" \
     "$has_status_bar:status-bar" \
-    "$has_shadows:box-shadows"; do
+    "$has_shadows:box-shadows" \
+    "$has_delivery:delivery"; do
     if [ "${option%:*}" = 1 ]; then
         cargo_feature_flags="$cargo_feature_flags --features ${option#*:}"
     fi
@@ -585,7 +592,8 @@ for option in \
     "$has_reduced_motion:motion" \
     "$has_image_sizes:images" \
     "$has_placement:placement" \
-    "$has_open_url:url"
+    "$has_open_url:url" \
+    "$has_delivery:delivery"
 do
     if [ "${option%%:*}" = 1 ]; then
         jni_map_file="${jni_map_file%.map}-${option#*:}.map"
@@ -594,6 +602,9 @@ done
 {
     echo "{"
     echo "  global:"
+    if [ "$has_delivery" = 1 ]; then
+        echo "    Java_exact_android_UpdateNative_*;"
+    fi
     echo "    Java_exact_android_Native_*;"
     if [ "$has_image_sizes" = "1" ]; then
         echo "    Java_exact_android_images_ImageNative_report;"
@@ -944,6 +955,7 @@ for f in "$host_dir"/*.kt; do
         "$has_backdrop_blur:backdrop/ExactBackdropBlur.kt" \
         "$field_length:fields/FieldLength.kt" \
         "$has_hrefs:ExactExternalLinkStub.kt" \
+        "$has_delivery:delivery/ExactUpdate.kt" \
         "$has_ibc:ExactIbexBootStub.kt" \
         "$has_video:ExactVideoHostStub.kt" \
         "$has_dialogs:ExactDialogHostStub.kt" \

@@ -1470,6 +1470,7 @@ dependencies = [
  "exact-core-layout",
  "exact-core-link",
  "exact-core-plan",
+ "exact-delivery",
  "exact-engine-api",
  "exact-js-api",
  "exact-js-ibex-compile",

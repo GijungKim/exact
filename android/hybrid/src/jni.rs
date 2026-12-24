@@ -38,6 +38,8 @@ macro_rules! session_jni {
 
 #[cfg(all(target_os = "android", feature = "clipboard-writer"))]
 mod clipboard;
+#[cfg(feature = "delivery")]
+mod delivery;
 #[cfg(exact_dynamic_colours)]
 mod dynamic_colours;
 #[cfg(not(exact_no_gestures))]

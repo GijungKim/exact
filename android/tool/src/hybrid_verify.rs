@@ -718,6 +718,10 @@ pub(crate) fn verify_hybrid_with(
                 item.stored_asset("aapt2 -0 .bin")?;
                 sizes.resources += len;
             }
+            crate::delivery::ASSET | crate::hybrid_delivery::INVENTORY => {
+                item.stored_asset("aapt2 -0 .json")?;
+                sizes.plan += len;
+            }
             MODULES => {
                 reject_if!(item.method != 0 || item.data.is_empty() =>
                     "{MODULES} must be nonempty and stored uncompressed");
@@ -848,6 +852,41 @@ pub(crate) fn verify_hybrid_with(
     let decoded_plan = exact_plan::Plan::decode(raw_plan)
         .map_err(|e| format!("{HYBRID_PLAN} decode failed: {e}"))?;
     crate::plan::check_scene_wire(&decoded_plan, &dex_classes, &android_exports_raw)?;
+    let configured = match options.app_dir.as_deref() {
+        Some(app) => crate::hybrid_delivery::prepare(app, modules, expected.allow_cleartext)?,
+        None => None,
+    };
+    let enabled = configured.is_some();
+    if payload(crate::delivery::ASSET) != configured.as_deref()
+        || (enabled
+            && (expected.world.is_some()
+                || payload(HYBRID_LAUNCH_EXLS).is_some()
+                || exact_core_plan::open_url_required(&decoded_plan)))
+    {
+        return Err(
+            "Android delivery inputs disagree, or this app requires an unsupported delivery host"
+                .into(),
+        );
+    }
+    let receipt = if enabled {
+        Some(crate::hybrid_delivery::inventory(
+            raw_plan,
+            ibc_bytes.ok_or("missing delivery bytecode")?,
+        )?)
+    } else {
+        None
+    };
+    if payload(crate::hybrid_delivery::INVENTORY) != receipt.as_deref()
+        || dex_classes.contains("exact.android.UpdateNative") != enabled
+    {
+        return Err("Android delivery inventory or DEX mismatch".into());
+    }
+    for name in crate::hybrid_delivery::EXPORTS {
+        let export = format!("Java_exact_android_UpdateNative_{name}");
+        if android_exports.contains(export.as_str()) != enabled {
+            return Err(format!("Android delivery JNI mismatch: {export}"));
+        }
+    }
     let local_ids = decoded_plan
         .package_extensions()
         .into_values()

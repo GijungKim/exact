@@ -60,8 +60,9 @@ internal object ExactIbexBoot {
         window: WindowSample,
         measurer: TextMeasurer,
         waker: AuthFenceWaker,
+        verifiedIbc: ByteArray? = null,
     ): Long {
-        val ibcBytes = context.assets.open("app.ibc").use { it.readBytes() }
+        val ibcBytes = verifiedIbc ?: context.assets.open("app.ibc").use { it.readBytes() }
         check(ibcBytes.isNotEmpty()) { "assets/app.ibc is empty" }
         if (EXACT_WALL_CLOCK) return createWithWallClock(
             plan, sharedApp, sidArg, primaryArg, rootedArg, initialUrl, savedNav, keptBytes,

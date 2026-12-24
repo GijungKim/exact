@@ -11,6 +11,7 @@ crate-type = ["cdylib", "rlib"]
 [features]
 status-bar = []
 box-shadows = []
+delivery = ["dep:exact-delivery", "dep:serde_json", "dep:exact-vector"]
 clipboard-writer = ["dep:exact-pkg-clipboard"]
 inline-text = []
 app-modules = ["exact-core-engine/app-modules"]
@@ -20,6 +21,9 @@ tier2-text = ["dep:exact-text-android", "dep:exact-layout"]
 ibex-carrier = ["exact-core-engine/ibex-carrier", "dep:exact-js-api"]
 
 [dependencies]
+exact-vector = { path = "../../vector", optional = true }
+exact-delivery = { path = "../../delivery", optional = true }
+serde_json = { version = "1", optional = true }
 exact-pkg-clipboard = { path = "../../modules/packages/clipboard", optional = true }
 exact-text-android = { path = "../../text/android", optional = true }
 exact-layout = { path = "../../layout/api", optional = true }
@@ -37,7 +41,7 @@ exact-plan = { path = "../../plan" }
 exact-route = { path = "../../route" }
 exact-scene = { path = "../../scene" }
 
-[target.'cfg(not(exact_core_product))'.dependencies]
+[target.'cfg(any(not(exact_core_product), exact_hybrid_delivery))'.dependencies]
 exact-core-link = { path = "../../engine/core-link" }
 
 [target.'cfg(any(exact_canvas_images, exact_dynamic_colours, exact_text_box, not(exact_native)))'.dependencies]
@@ -118,4 +122,5 @@ unexpected_cfgs = { level = "warn", check-cfg = [
   'cfg(exact_wall_clock)',
   'cfg(exact_page)',
   'cfg(exact_reduced_motion)',
+  'cfg(exact_hybrid_delivery)',
 ] }

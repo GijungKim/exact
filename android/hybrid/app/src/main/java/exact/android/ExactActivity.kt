@@ -31,7 +31,10 @@ class ExactActivity : MotionActivity() {
     private val presentations = presentationHandler(Looper.getMainLooper())
 
     private val splashExit = SplashExit(presentations::postDelayed, presentations::removeCallbacks) {
-        if (!activityDestroyed) window.setBackgroundDrawable(null)
+        if (!activityDestroyed) {
+            window.setBackgroundDrawable(null)
+            updates.rendered(canvasView)
+        }
     }
 
     private val results = OwnerResults { presentations.post(it) }
@@ -93,6 +96,7 @@ class ExactActivity : MotionActivity() {
     private var backCallbackGen: Int = 0
     private var activityPaused: Boolean = false
     private var bootStartMs: Long = 0L
+    private lateinit var updates: ExactUpdate
     private var reportedFullyDrawn: Boolean = false
     private lateinit var windowInsets: ExactWindowInsets
     private var darkMode = false
@@ -145,6 +149,7 @@ class ExactActivity : MotionActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val appHost = application as? ExactAppHost
+        updates = (application as? ExactApplication)?.updates ?: ExactUpdate()
         if (EXACT_OPEN_URL && appHost == null) {
             check(!ROOT_SETTINGS) { "Persisted state requires a shared Android app session" }
         }
@@ -230,15 +235,16 @@ class ExactActivity : MotionActivity() {
         )
 
         postBoot {
-            val plan = assets.open("app.plan").use { it.readBytes() }
-            if (owner.isClosed()) return@postBoot false
-            val sharedApp = urlApp(plan, appHost?.sharedAppHandle(plan))
-            appHandle = sharedApp
             val keptBytes = if (primaryArg && !rootedArg) keptStore.read() else null
-            val h = ExactIbexBoot.createSessionHandle(
-                this@ExactActivity, sharedApp, sidArg, primaryArg, rootedArg, initialUrl, savedNav,
-                plan, keptBytes, initialWindow, measurer, waker,
-            )
+            if (owner.isClosed()) return@postBoot false
+            val h = updates.boot(applicationContext) { plan, code ->
+                val sharedApp = urlApp(plan, appHost?.sharedAppHandle(plan))
+                appHandle = sharedApp
+                ExactIbexBoot.createSessionHandle(
+                    this@ExactActivity, sharedApp, sidArg, primaryArg, rootedArg, initialUrl, savedNav,
+                    plan, keptBytes, initialWindow, measurer, waker, code,
+                )
+            }
             if (EXACT_OPEN_URL) check(h != 0L) { "Could not open the URL app session" }
             if (h != 0L) {
                 if (owner.isClosed()) {
@@ -288,7 +294,7 @@ class ExactActivity : MotionActivity() {
         }
         if (IMAGE_SIZES) images.bindImageSizes(scene, owner, { sessionHandle }, ::drainOwnerAndNotifyUi)
         if (IMAGE_EVENTS) images.bindImageEvents(scene, owner, { sessionHandle }, ::nowMs, ::drainOwnerAndNotifyUi)
-        val vectors = ExactVectorRenderer(assets).also { it.attach(scene) }
+        val vectors = ExactVectorRenderer(assets).also { updates.attach(it); it.attach(scene) }
 
         rootLayout = if (EXACT_VIDEO_CONTROLS_ENABLED) {
             object : FieldScrollLayout(this) {
@@ -636,11 +642,13 @@ class ExactActivity : MotionActivity() {
 
     override fun onStart() {
         super.onStart()
+        updates.started()
         worldHost.onStart()
         syncAuthFenceAsync()
     }
 
     override fun onStop() {
+        updates.stopped()
         worldHost.onStop()
         super.onStop()
     }

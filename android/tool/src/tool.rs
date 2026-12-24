@@ -17,6 +17,8 @@ macro_rules! reject_if {
 mod activity;
 mod build;
 mod delivery;
+mod hybrid_delivery;
+pub use hybrid_delivery::stage_hybrid_delivery;
 mod game;
 #[cfg(test)]
 #[path = "../tests/fixtures/hybrid.rs"]

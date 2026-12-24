@@ -20,6 +20,7 @@ internal object ExactIbexBoot {
         window: WindowSample,
         measurer: TextMeasurer,
         waker: AuthFenceWaker,
+        verifiedIbc: ByteArray? = null,
     ): Long {
         if (EXACT_WALL_CLOCK) return createWithWallClock(
             plan, sharedApp, sidArg, primaryArg, rootedArg, initialUrl, savedNav, keptBytes,

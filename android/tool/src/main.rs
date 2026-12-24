@@ -113,6 +113,9 @@ fn run() -> Result<()> {
         [command, apk] if command == "check-hybrid-entries" => {
             exact_android_tool::check_hybrid_entries(Path::new(apk))?;
         }
+        [command, app, assets, local] if command == "stage-hybrid-delivery" => {
+            exact_android_tool::stage_hybrid_delivery(Path::new(app), Path::new(assets), local == "1")?;
+        }
         [command, rest @ ..] if command == "verify-hybrid" => {
             let opts = parse_verify_hybrid_args(rest, USAGE)?;
             let sizes = verify_hybrid_apk(&opts)?;

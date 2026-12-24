@@ -53,6 +53,7 @@ internal class VectorIconCache<T : Any> {
  * (`vector/src/record.rs`) and applying live `EXVC` `Table::VectorPaint` overrides (`P12`).
  */
 class ExactVectorRenderer(private val assets: AssetManager) {
+    internal var activeCatalogue: (() -> ByteArray?)? = null
     private class PaintSpec(
         val kind: Int, // 0=none, 1=current, 2=color, 3=row
         val lightRgba: Int = 0,
@@ -394,7 +395,7 @@ class ExactVectorRenderer(private val assets: AssetManager) {
     private fun ensureCatalogue() {
         if (catalogueLoaded) return
         val bytes = try {
-            assets.open("vectors.bin").use { it.readBytes() }
+            activeCatalogue?.invoke() ?: assets.open("vectors.bin").use { it.readBytes() }
         } catch (e: Throwable) {
             throw IllegalStateException("failed to open assets/vectors.bin", e)
         }

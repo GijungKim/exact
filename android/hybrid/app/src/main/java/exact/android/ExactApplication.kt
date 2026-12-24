@@ -31,7 +31,18 @@ interface ExactAppHost {
  * session registry per app instance (`LLP 1212.003` D3, `P12`).
  */
 open class ExactApplication : Application(), ExactAppHost {
+    internal val updates = ExactUpdate()
     private val appLock = Any()
+
+    // Only used under the delivery boot lock, before the first successful
+    // session. Never release a handle that another window can already use.
+    internal fun discardRefusedLaunch() {
+        synchronized(appLock) {
+            val refused = appHandle
+            appHandle = 0L
+            if (refused != 0L) Native.appDestroy(refused)
+        }
+    }
     @Volatile
     private var appHandle: Long = 0L
     private val sessionSeq = AtomicLong(1L)
@@ -115,6 +126,7 @@ open class ExactApplication : Application(), ExactAppHost {
     }
 
     override fun onTerminate() {
+        updates.close()
         val handle = synchronized(appLock) {
             val h = appHandle
             appHandle = 0L

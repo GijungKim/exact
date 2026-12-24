@@ -17,6 +17,9 @@
 -keep class exact.android.ExactActivity {
     public *;
 }
+-keep class exact.android.UpdateNative {
+    public static native <methods>;
+}
 -keep class exact.android.OpenUrlNative {
     public static native <methods>;
 }
