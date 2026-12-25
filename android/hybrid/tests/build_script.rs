@@ -949,15 +949,13 @@ play_debug_metadata
 for name in libexact_android.so libexact_surface.so libexact_delivery.so; do
     cmp "$stage/unstripped/$name" "$play_input/debug/arm64-v8a/$name.dbg"
 done
-test ! -e "$play_input/debug/arm64-v8a/unused.so"
+test ! -e "$play_input/debug/arm64-v8a/unused.so.dbg"
 test "$(cat "$stage/lib/arm64-v8a/libexact_android.so")" = stripped
 "#
     );
-    assert!(
-        std::process::Command::new("/bin/sh")
-            .args(["-c", &probe])
-            .status()
-            .unwrap()
-            .success()
-    );
+    assert!(std::process::Command::new("/bin/sh")
+        .args(["-c", &probe])
+        .status()
+        .unwrap()
+        .success());
 }
