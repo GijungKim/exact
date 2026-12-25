@@ -849,7 +849,11 @@ echo "$stub_gestures tap_positions=$tap_positions image_data=$has_image_data rou
         assert!(out.status.success(), "{out:?}");
         let flags = String::from_utf8(out.stdout).unwrap();
         assert_eq!(flags.contains("route_sheets=1"), root, "{assets}");
-        assert_eq!(flags.contains("--cfg exact_core_product "), fixed, "{assets}");
+        assert_eq!(
+            flags.contains("--cfg exact_core_product "),
+            fixed,
+            "{assets}"
+        );
     }
     for assets in ["field", "scheme", "scoped"] {
         let out = select("release", "text_root=1", "gestures=0", assets, plain);
