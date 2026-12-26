@@ -94,31 +94,27 @@ private final class WindowSession: NSObject, SCContentSharingPickerObserver, SCS
 
   private func start(_ filter: SCContentFilter) async {
     guard !stopped, source == nil, !frames.ended else { return }
-    guard #available(macOS 15.2, *), filter.style == .window, filter.includedWindows.count == 1
+    guard #available(macOS 15.2, *), filter.style == .window, filter.includedWindows.count == 1,
+      var size = WindowSize(filter.contentRect, scale: CGFloat(filter.pointPixelScale))
     else { return stop("invalid-selection") }
-    let options = SCStreamConfiguration()
-    let scale = CGFloat(filter.pointPixelScale)
-    options.width = Int(ceil(filter.contentRect.width * scale))
-    options.height = Int(ceil(filter.contentRect.height * scale))
-    options.minimumFrameInterval = .zero
-    options.pixelFormat = kCVPixelFormatType_32BGRA
-    options.ignoreShadowsSingleWindow = true
-    options.includeChildWindows = false
-    options.preservesAspectRatio = true
-    options.capturesAudio = false
-    options.queueDepth = 5
-    let stream = SCStream(filter: filter, configuration: options, delegate: self)
+    let stream = SCStream(filter: filter, configuration: size.configuration, delegate: self)
     source = stream
     do {
       try stream.addStreamOutput(frames, type: .screen, sampleHandlerQueue: frames.input)
       try await stream.startCapture()
       if stopped {
         try? await stream.stopCapture()
-      } else {
-        frames.started()
+        return
+      }
+      frames.started()
+      for await next in frames.sizes.stream {
+        guard !frames.ended else { return }
+        guard next != size else { continue }
+        try await stream.updateConfiguration(next.configuration)
+        size = next
       }
     } catch {
-      stop("failed")
+      if !frames.ended { stop(Self.reason(for: error)) }
     }
   }
 
@@ -127,10 +123,40 @@ private final class WindowSession: NSObject, SCContentSharingPickerObserver, SCS
   }
 
   nonisolated func stream(_ stream: SCStream, didStopWithError error: Error) {
-    let code = (error as? SCStreamError)?.code
-    let reason =
-      code == .userStopped ? "stopped" : code == .noCaptureSource ? "window-closed" : "failed"
+    let reason = Self.reason(for: error)
     Task { @MainActor in stop(reason) }
+  }
+
+  nonisolated private static func reason(for error: Error) -> String {
+    let code = (error as? SCStreamError)?.code
+    return code == .userStopped ? "stopped" : code == .noCaptureSource ? "window-closed" : "failed"
+  }
+}
+
+private struct WindowSize: Equatable {
+  let width, height: Int
+
+  init?(_ rect: CGRect, scale: CGFloat) {
+    guard let width = Int(exactly: (rect.width * scale).rounded()), width > 0,
+      let height = Int(exactly: (rect.height * scale).rounded()), height > 0
+    else { return nil }
+    self.width = width
+    self.height = height
+  }
+
+  @available(macOS 15.2, *)
+  var configuration: SCStreamConfiguration {
+    let options = SCStreamConfiguration()
+    options.width = width
+    options.height = height
+    options.minimumFrameInterval = .zero
+    options.pixelFormat = kCVPixelFormatType_32BGRA
+    options.ignoreShadowsSingleWindow = true
+    options.includeChildWindows = false
+    options.preservesAspectRatio = true
+    options.capturesAudio = false
+    options.queueDepth = 5
+    return options
   }
 }
 
@@ -143,6 +169,7 @@ private final class WindowFrames: NSObject, SCStreamOutput, Sendable {
 
   struct Queue {
     var pending: Picture?
+    var size: WindowSize?
     var draining = false
     var skipped = 0
     var phase = "choosing"
@@ -151,6 +178,7 @@ private final class WindowFrames: NSObject, SCStreamOutput, Sendable {
   }
 
   let reader: AsyncStream<WindowCaptureState>.Continuation
+  let sizes = AsyncStream<WindowSize>.makeStream(bufferingPolicy: .bufferingNewest(1))
   let input = DispatchQueue(label: "window-capture.input")
   let output = DispatchQueue(label: "window-capture.consumer")
   private let queue = OSAllocatedUnfairLock(uncheckedState: Queue())
@@ -185,6 +213,7 @@ private final class WindowFrames: NSObject, SCStreamOutput, Sendable {
       return state.skipped
     }
     guard let skipped else { return }
+    sizes.continuation.finish()
     reader.yield(.init(state: "ended", reason: reason, skipped: Double(skipped)))
     reader.finish()
   }
@@ -216,14 +245,21 @@ private final class WindowFrames: NSObject, SCStreamOutput, Sendable {
         x: 0, y: 0, width: CVPixelBufferGetWidth(buffer), height: CVPixelBufferGetHeight(buffer))
       let valid = rect.applying(.init(scaleX: scale, y: scale)).intersection(surface)
       guard !valid.isEmpty else { return }
-      offer(Picture(buffer: buffer, time: sample.presentationTimeStamp, rect: valid))
+      let size = (info[.contentScale] as? CGFloat).flatMap {
+        $0 > 0 ? WindowSize(rect, scale: scale / $0) : nil
+      }
+      offer(Picture(buffer: buffer, time: sample.presentationTimeStamp, rect: valid), size: size)
     default: break
     }
   }
 
-  private func offer(_ picture: Picture?) {
+  private func offer(_ picture: Picture?, size: WindowSize? = nil) {
     let schedule = queue.withLockUnchecked { state in
       guard state.acceptsFrames else { return false }
+      if let size, size != state.size {
+        state.size = size
+        sizes.continuation.yield(size)
+      }
       let next = picture == nil ? "paused" : "running"
       let replaced = state.pending != nil && picture != nil
       if replaced { state.skipped += 1 }

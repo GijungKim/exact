@@ -47,6 +47,8 @@ private struct SCContentFilter: Sendable {
 
 @MainActor private final class SCStream {
   static let starts = AsyncStream<SCStream>.makeStream()
+  let sizes = AsyncStream<CGSize>.makeStream()
+  private var resize: CheckedContinuation<Void, Error>?
   private var frames: WindowFrames!
   weak var lastImage: CVPixelBuffer?
   var stopped = false
@@ -65,12 +67,31 @@ private struct SCContentFilter: Sendable {
     self.frames = frames
   }
   func startCapture() async throws { Self.starts.continuation.yield(self) }
+  @available(macOS 15.2, *)
+  func updateConfiguration(_ options: SCStreamConfiguration) async throws {
+    precondition(!stopped && resize == nil)
+    precondition(options.minimumFrameInterval == .zero && options.queueDepth == 5)
+    precondition(!options.capturesAudio && !options.includeChildWindows)
+    try await withCheckedThrowingContinuation {
+      resize = $0
+      sizes.continuation.yield(CGSize(width: options.width, height: options.height))
+    }
+  }
+  func finishResize(_ result: Result<Void, Error> = .success(())) {
+    let pending = resize!
+    resize = nil
+    pending.resume(with: result)
+  }
   func stopCapture() async throws { stopped = true }
   func stopCapture(completionHandler: (Error?) -> Void) {
     stopped = true
     completionHandler(nil)
   }
-  func send(_ number: Int64, _ status: SCFrameStatus = .complete) throws {
+  func send(
+    _ number: Int64, _ status: SCFrameStatus = .complete,
+    size: CGSize = CGSize(width: 1920, height: 1080),
+    rect: CGRect = CGRect(x: 1, y: 2, width: 959, height: 539), contentScale: CGFloat? = nil
+  ) throws {
     var image: CVPixelBuffer?
     let attributes =
       [
@@ -78,7 +99,8 @@ private struct SCContentFilter: Sendable {
         kCVPixelBufferMetalCompatibilityKey: true,
       ] as CFDictionary
     precondition(
-      CVPixelBufferCreate(nil, 1920, 1080, kCVPixelFormatType_32BGRA, attributes, &image) == 0)
+      CVPixelBufferCreate(
+        nil, Int(size.width), Int(size.height), kCVPixelFormatType_32BGRA, attributes, &image) == 0)
     let buffer = image!
     lastImage = buffer
     CVPixelBufferLockBaseAddress(buffer, [])
@@ -94,8 +116,8 @@ private struct SCContentFilter: Sendable {
       (CMSampleBufferGetSampleAttachmentsArray(sample, createIfNecessary: true)
       as! [NSMutableDictionary])[0]
     info[SCStreamFrameInfo.status] = status.rawValue
-    info[SCStreamFrameInfo.contentRect] =
-      CGRect(x: 1, y: 2, width: 959, height: 539).dictionaryRepresentation
+    info[SCStreamFrameInfo.contentRect] = rect.dictionaryRepresentation
+    info[SCStreamFrameInfo.contentScale] = contentScale
     info[SCStreamFrameInfo.scaleFactor] = 2.0
     frames.stream(self, didOutputSampleBuffer: sample, of: .screen)
   }
@@ -253,34 +275,57 @@ private final class Probe: WindowFrameConsumer {
     var session = open().makeAsyncIterator()
     picker.observer!.contentSharingPicker(picker, didUpdateWith: .init(), for: nil)
     let stream = await starts.next()!
-    try stream.send(10)
+    var sizes = stream.sizes.stream.makeAsyncIterator()
+    let full = CGRect(x: 0, y: 0, width: 960, height: 540)
+    let large = CGSize(width: 2560, height: 1440)
+    try stream.send(10, rect: full, contentScale: 0.75)
     var held = await kept.next()!
     stream.drain()
     let alive = { [weak image = stream.lastImage] in image != nil }
     precondition(held!.pixelBuffer === stream.lastImage)
-    try stream.send(11)
+    let grown = await sizes.next()
+    precondition(grown == large)
+    stream.finishResize()
+    try stream.send(
+      11, size: large, rect: CGRect(x: 0, y: 0, width: 1280, height: 720), contentScale: 1)
     let other = await kept.next()!
-    try stream.send(12)
+    precondition(held!.texture.width == 1920 && other!.texture.width == 2560)
+    precondition(other!.validRect.size == large)
+    try stream.send(
+      12, size: large, rect: CGRect(x: 0, y: 0, width: 640, height: 480), contentScale: 1)
     let refusedKeep = await kept.next()!
     stream.drain()
     precondition(refusedKeep == nil && stream.lastImage == nil)
+    let shrunk = await sizes.next()
+    precondition(shrunk == CGSize(width: 1280, height: 960))
     precondition(alive() && number(held!.texture) == 10)
     held = nil
     precondition(!alive())
-    try stream.send(13)
+    try stream.send(13, rect: full, contentScale: 0.75)
     let reused = await kept.next()!
+    try stream.send(14, rect: full, contentScale: 1)
+    _ = await kept.next()
+    stream.finishResize()
+    let latest = await sizes.next()
+    precondition(latest == CGSize(width: 1920, height: 1080))
     module.destroy()
+    stream.finishResize(.failure(CancellationError()))
     let stopped = await session.next()
     precondition(stopped?.reason == "stopped" && stopped?.skipped == 0)
 
     var next = open().makeAsyncIterator()
     picker.observer!.contentSharingPicker(picker, didUpdateWith: .init(), for: nil)
     let restarted = await starts.next()!
-    try restarted.send(14)
+    var changes = restarted.sizes.stream.makeAsyncIterator()
+    try restarted.send(15, rect: full, contentScale: 0.75)
     let independent = await kept.next()!
-    precondition(number(independent!.texture) == 14)
-    module.destroy()
-    _ = await next.next()
+    precondition(number(independent!.texture) == 15)
+    _ = await changes.next()
+    let active = await next.next()
+    precondition(active?.state == "running")
+    restarted.finishResize(.failure(CancellationError()))
+    let failed = await next.next()
+    precondition(failed?.reason == "failed" && restarted.stopped)
     precondition(number(other!.texture) == 11 && number(reused!.texture) == 13)
   }
 }
