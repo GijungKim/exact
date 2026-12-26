@@ -154,6 +154,7 @@ private final class WindowFrames: NSObject, SCStreamOutput, Sendable {
   let input = DispatchQueue(label: "window-capture.input")
   let output = DispatchQueue(label: "window-capture.consumer")
   private let queue = OSAllocatedUnfairLock(uncheckedState: Queue())
+  private let slots = DispatchSemaphore(value: 2)
   private let device: any MTLDevice
   private let consumer: any WindowFrameConsumer
 
@@ -254,12 +255,10 @@ private final class WindowFrames: NSObject, SCStreamOutput, Sendable {
         let texture = device.makeTexture(descriptor: descriptor, iosurface: surface, plane: 0)
       else { return end("failed") }
       guard !ended else { return }
-      withExtendedLifetime(buffer) {
-        consumer.consume(
-          WindowFrame(
-            captureTime: picture.time, pixelFormat: CVPixelBufferGetPixelFormatType(buffer),
-            texture: texture, validRect: picture.rect))
-      }
+      consumer.consume(
+        WindowFrame(
+          captureTime: picture.time, texture: texture, validRect: picture.rect,
+          pixelBuffer: buffer, slots: slots))
     }
   }
 }

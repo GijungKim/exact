@@ -102,6 +102,25 @@ private struct SCContentFilter: Sendable {
   func drain() { frames.output.sync {} }
 }
 
+private func number(_ texture: any MTLTexture) -> Int64 {
+  var pixel: UInt32 = 0
+  texture.getBytes(&pixel, bytesPerRow: 4, from: MTLRegionMake2D(0, 0, 1, 1), mipmapLevel: 0)
+  return Int64(pixel)
+}
+
+private final class Keeper: WindowFrameConsumer {
+  let received = AsyncStream<KeptWindowFrame?>.makeStream()
+
+  func consume(_ frame: borrowing WindowFrame) {
+    let kept = frame.keep()
+    if let kept {
+      precondition(kept.texture === frame.texture && kept.captureTime == frame.captureTime)
+      precondition(kept.validRect == frame.validRect && kept.pixelFormat == frame.pixelFormat)
+    }
+    received.continuation.yield(kept)
+  }
+}
+
 private final class Probe: WindowFrameConsumer {
   let received = AsyncStream<Int64>.makeStream()
   let resume = DispatchSemaphore(value: 0)
@@ -111,11 +130,9 @@ private final class Probe: WindowFrameConsumer {
     precondition(frame.pixelFormat == kCVPixelFormatType_32BGRA)
     precondition(frame.validRect == CGRect(x: 2, y: 4, width: 1918, height: 1076))
     precondition(frame.texture.width == 1920 && frame.texture.height == 1080)
-    var pixel: UInt32 = 0
-    frame.texture.getBytes(
-      &pixel, bytesPerRow: 4, from: MTLRegionMake2D(0, 0, 1, 1), mipmapLevel: 0)
-    precondition(frame.captureTime == CMTime(value: Int64(pixel), timescale: 60))
-    received.continuation.yield(Int64(pixel))
+    let pixel = number(frame.texture)
+    precondition(frame.captureTime == CMTime(value: pixel, timescale: 60))
+    received.continuation.yield(pixel)
     precondition(resume.wait(timeout: .now() + 5) == .success)
   }
 }
@@ -229,5 +246,41 @@ private final class Probe: WindowFrameConsumer {
     probe.received.continuation.finish()
     let late = await received.next()
     precondition(late == nil)
+
+    let keeper = Keeper()
+    module.consumer = keeper
+    var kept = keeper.received.stream.makeAsyncIterator()
+    var session = open().makeAsyncIterator()
+    picker.observer!.contentSharingPicker(picker, didUpdateWith: .init(), for: nil)
+    let stream = await starts.next()!
+    try stream.send(10)
+    var held = await kept.next()!
+    stream.drain()
+    let alive = { [weak image = stream.lastImage] in image != nil }
+    precondition(held!.pixelBuffer === stream.lastImage)
+    try stream.send(11)
+    let other = await kept.next()!
+    try stream.send(12)
+    let refusedKeep = await kept.next()!
+    stream.drain()
+    precondition(refusedKeep == nil && stream.lastImage == nil)
+    precondition(alive() && number(held!.texture) == 10)
+    held = nil
+    precondition(!alive())
+    try stream.send(13)
+    let reused = await kept.next()!
+    module.destroy()
+    let stopped = await session.next()
+    precondition(stopped?.reason == "stopped" && stopped?.skipped == 0)
+
+    var next = open().makeAsyncIterator()
+    picker.observer!.contentSharingPicker(picker, didUpdateWith: .init(), for: nil)
+    let restarted = await starts.next()!
+    try restarted.send(14)
+    let independent = await kept.next()!
+    precondition(number(independent!.texture) == 14)
+    module.destroy()
+    _ = await next.next()
+    precondition(number(other!.texture) == 11 && number(reused!.texture) == 13)
   }
 }

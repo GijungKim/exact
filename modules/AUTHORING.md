@@ -361,11 +361,17 @@ the picker or capture is open ends with `busy`.
 
 Replace `FrameProbe()` in `macos/Provider.swift` with your own
 `WindowFrameConsumer` in the same module. Its `consume` method runs on a
-serial queue off the main thread. Use the Metal texture only during the
-call. Finish reading it before returning. The capture time is a `CMTime`,
+serial queue off the main thread. The capture time is a `CMTime`,
 the pixel format is BGRA and `validRect` is in pixels within the texture.
 The texture keeps its initial size, so a smaller window fills only part of
 it and macOS scales a larger window down to fit.
+
+Finish reading the texture before `consume` returns, or call `frame.keep()`
+to keep it without copying the pixels. A session can keep two frames at
+once. When both slots are full, `keep()` returns `nil` immediately. Treat
+the texture and `pixelBuffer` as read-only. Hold the `KeptWindowFrame`
+until the GPU or encoder finishes reading it. Releasing the last reference
+frees the slot.
 
 ### Move the window and hold its shape
 
