@@ -79,6 +79,8 @@ component App
 - `scroll-snap-align` is `"start"`, `"center"` or `"end"`. `scroll-padding` moves the edges.
 - `scroll-snap-stop="always"` stops a flick at the next element: the web, iOS and Android.
   `exact check` refuses it for macOS, Linux and Windows, which take the other two.
+- `scrollsnapchange=settled` tells an action which element the scroll came to rest on:
+  `action settled(e: SnapEvent)` reads `e.snapTargetInline?.id`. The web and Android.
 
 ## rich-text: a highlighted or pressable word in a paragraph
 names: runs, highlight, attributed-string, inline-link
