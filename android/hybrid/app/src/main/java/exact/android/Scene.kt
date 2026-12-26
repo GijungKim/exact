@@ -122,7 +122,7 @@ const val MASK_CHILDREN = 1 shl 5
 const val MASK_TEXT_STR = 1 shl 6
 const val MASK_META_STR = 1 shl 7
 
-class SceneState : SharedOwner() {
+class SceneState : ShortcutOwner() {
     internal val layoutMotion = LayoutMotion(this)
     internal val transforms = ExactTransforms()
     internal val gradients = ExactGradients()
@@ -304,6 +304,7 @@ class SceneState : SharedOwner() {
         if (INLINE_ATOMS) removeAtoms(node)
         if (FIELD_DECORATIONS) node.removeDecorations()
         if (ELEMENT_ACTIONS) forgetElementActions(node)
+        if (SHORTCUTS) forgetShortcuts(node)
         if (nodePool.size < 512) {
             node.reset(0)
             node.renderNode = null
@@ -788,6 +789,7 @@ class SceneState : SharedOwner() {
                 if (PRESS_FEEDBACK) readPress(node, buf)
                 if (ELEMENT_ACTIONS) readElementActions(node, buf)
                 if (SHARED_ELEMENTS) shared.read(this, node, buf)
+                if (SHORTCUTS) readShortcuts(node, buf)
                 if (DATE_PICKERS) removePicker(id)
                 if (SELECT_MENUS) removeSelect(id)
                 node.fieldHints = if (FIELD_LENGTH && buf.hasLimit()) buf.readLimitedField() else when (val tag = buf.get().toInt() and 0xFF) {

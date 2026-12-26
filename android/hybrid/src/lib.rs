@@ -73,6 +73,8 @@ mod route_sheets;
 mod schemed_rows;
 #[cfg(exact_media_seek)]
 mod seeks;
+#[cfg(all(exact_native, any(exact_android_shortcuts, not(target_os = "android"))))]
+mod shortcuts;
 #[cfg(all(exact_native, exact_geometry_observers))]
 mod sizes;
 #[cfg(any(exact_sounds, not(target_os = "android")))]

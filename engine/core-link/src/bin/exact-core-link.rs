@@ -45,6 +45,7 @@ const QUERIES: &[&str] = &[
     "--has-inline-controls",
     "--has-invokers",
     "--has-key-routes",
+    "--has-key-shortcuts",
     "--has-keyboard-dismissal",
     "--has-keyframes",
     "--has-layout-motion",
@@ -218,6 +219,7 @@ fn main() {
                 "--has-invokers" => native_tables::uses_invokers(&plan),
                 "--has-pull-refresh" => exact_core_link::plan_uses_refresh(&plan),
                 "--has-key-routes" => exact_core_plan::routes_keys(&plan),
+                "--has-key-shortcuts" => exact_core_plan::key_shortcuts(&plan),
                 "--has-keyboard-dismissal" => exact_core_plan::keyboard_dismissal(&plan),
                 "--has-scroll-drags" => exact_core_plan::scroll_drags(&plan),
                 "--has-dialogs" => {
