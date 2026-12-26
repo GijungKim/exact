@@ -868,13 +868,13 @@ class ExactCanvasView(
                 if (INLINE_ATOMS) layAtoms(node, it)
                 primitives.overflows(scene, node, it, ink())
             }, drawGlyphs = {
-                scene.tier2.draw(canvas, scene, node, density, isDarkMode)
+                scene.tier2.draw(canvas, scene, node, density, isDarkMode, this)
             }) { textWidth ->
                 when {
-                    INLINE_PARAGRAPHS && node.children.isNotEmpty() -> primitives.drawParagraph(canvas, scene, node, textWidth, ink())
+                    INLINE_PARAGRAPHS && node.children.isNotEmpty() -> primitives.drawParagraph(canvas, scene, node, textWidth, ink(), this)
                     node.text.isNotEmpty() -> {
+                        if (TEXT_SELECTION) scene.drawHighlight(this, canvas, node, shaped = false)
                         if (INLINE_ATOMS) layAtoms(node, textWidth)
-                        if (TEXT_SELECTION) scene.drawHighlight(this, canvas, node)
                         primitives.drawTextFast(canvas, node, textWidth, ink())
                     }
                 }
