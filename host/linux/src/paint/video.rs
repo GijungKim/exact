@@ -18,6 +18,17 @@ impl VideoBox {
         self.covered |= !self.clip.rect.intersect(drawn).is_empty();
     }
 
+    /// The window draws a focus ring just inside `rect`. Leave it free where the box holds
+    /// the video.
+    pub(super) fn focus(&mut self, rect: Rect) {
+        let port = self.clip.rect;
+        if port.intersect(rect) == port {
+            self.clip.rect = port.intersect(rect.inset([3; 4]));
+        } else {
+            self.cover(rect);
+        }
+    }
+
     pub fn destination(self, (w, h): (u32, u32)) -> Rect {
         super::destination(self.rect, self.fit, w.into(), h.into())
     }

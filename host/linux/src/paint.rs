@@ -859,7 +859,7 @@ fn node<'scene, const HARDWARE: bool>(
         && (source.is_some()
             || kind.drawn_by_role()
             || matches!(kind, Kind::Text | Kind::Svg)
-            || fill.is_some_and(shows))
+            || fill.is_some_and(|p| shows(&palette.resolve(snapshot, id, *p))))
     {
         let drawn = rect.intersect(from.clip.rect);
         #[cfg(feature = "native-fields")]
@@ -1190,6 +1190,10 @@ fn node<'scene, const HARDWARE: bool>(
         }
     }
     if view.focus == Some(id) {
+        #[cfg(feature = "desktop-video")]
+        if let Some(video) = &mut out.video {
+            video.focus(rect);
+        }
         finish::<HARDWARE>(&mut out.frame, batch, native);
         let (rect, radii, clip) = (grid.rect(rect), grid.radii(radii), grid.clip(from.clip));
         if palette::REVERSED && kind.drawn_by_role() && kind != Kind::Range && !covered {

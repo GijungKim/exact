@@ -90,5 +90,13 @@ fn seeded_a_paused_clip_shows_the_frame_it_sought_as_sharp_as_its_box() {
         assert_eq!((size(&small), number(&small)), ((480, 270), 12));
         let large = until("a large box", &track, (9000, 8000), &|_| true);
         assert_eq!((size(&large), number(&large)), ((3862, 2172), 12));
+
+        // While the clip plays, no picture has the size of the box. Its last one does.
+        seek(&track, 2.55);
+        until("a frame near the end", &track, full, &|p| number(p) == 25);
+        track.paused = false;
+        until("the last frame", &track, full, &|p| {
+            size(p) == full && number(p) == 29
+        });
     });
 }

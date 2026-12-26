@@ -207,6 +207,8 @@ pub struct State {
     /// The box that the paused frame was last copied for.
     still: Option<(u32, u32)>,
     readers: Option<Arc<()>>,
+    /// How the clip stopped, until the worker has handed over its last frame.
+    stopped: Option<AudioEvent>,
     finished: bool,
     live: bool,
 }
@@ -283,7 +285,9 @@ impl State {
             self.seeks = Seeks::default();
             self.picture = None;
             self.frames = 0;
-            self.clear_picture = self.video;
+            // The window keeps the last picture until the new decoder has one.
+            self.clear_picture = false;
+            self.stopped = None;
             self.still = None;
         }
         self.track = next.cloned();
@@ -302,8 +306,11 @@ impl State {
             return false;
         }
         self.target = target;
-        self.picture = None;
         self.still = None;
+        // The decoder has no other frame for a finished clip.
+        if !self.finished {
+            self.picture = None;
+        }
         true
     }
 
@@ -322,8 +329,19 @@ impl State {
         })
     }
 
-    pub fn accepts(&self, request: FrameRequest) -> bool {
-        self.frame_request(request.load) == Some(request)
+    /// Whether the copy is still wanted. The window asks again for a refused still.
+    pub fn accepts(&mut self, request: FrameRequest) -> bool {
+        let wanted = self.frame_request(request.load) == Some(request);
+        if !wanted {
+            self.still = None;
+        }
+        wanted
+    }
+
+    /// The video has reached its surface, so the window drops the painter's picture.
+    pub fn surfaced(&mut self, load: u64) -> bool {
+        self.clear_picture |= self.load == load;
+        self.clear_picture
     }
 
     /// While the video plays, a frame is wanted once the window has taken the last one.
@@ -500,6 +518,34 @@ impl State {
         self.seeks.landed = false;
         self.sent.position = self.latest.position;
         Some(AudioEvent::TimeUpdate(self.sent.position as f64))
+    }
+
+    /// The clip has ended or failed. Returns whether the worker has to finish it.
+    pub fn stop(&mut self, load: u64, event: AudioEvent) -> bool {
+        if self.load != load || self.finished {
+            return false;
+        }
+        self.stopped = Some(event);
+        true
+    }
+
+    pub fn over(&self, load: u64) -> bool {
+        self.load == load && (self.finished || self.stopped.is_some())
+    }
+
+    /// Give the window the last frame together with the end. The app can pause, move or
+    /// cover a finished video, and only the painter follows it then.
+    pub fn end(&mut self, load: u64, last: Option<display::Picture>) -> bool {
+        if self.load != load {
+            return false;
+        }
+        let shown = last.is_some();
+        if shown {
+            self.picture = last;
+            self.clear_picture = false;
+        }
+        let event = self.stopped.take();
+        event.is_some_and(|event| self.complete(load, event)) || shown
     }
 
     pub fn complete(&mut self, load: u64, event: AudioEvent) -> bool {

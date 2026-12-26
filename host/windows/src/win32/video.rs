@@ -109,17 +109,19 @@ impl Reader {
                             inspect(surface)?;
                         }
                     }
-                    let mut state = shared.lock().unwrap();
-                    if !state.accepts(request) {
+                    if !shared.lock().unwrap().accepts(request) {
                         return Ok(());
                     }
+                    // The window needs the mailbox and must not wait for the display.
+                    let first = !surface.presented();
                     surface.show(area, grid, copy)?;
                     self.copied = Some(frame);
-                    if self.readback.is_some() {
-                        state.clear_picture = true;
-                        drop(state);
+                    if first {
                         self.readback = None;
-                        wake();
+                        // The painter can also hold a picture of the load before this one.
+                        if shared.lock().unwrap().surfaced(load) {
+                            wake();
+                        }
                     }
                     Ok(())
                 },
@@ -132,11 +134,19 @@ impl Reader {
             self.composition_failed = true;
         }
 
-        self.surface = None;
         if !fresh && !still && self.readback.is_some() {
             return Ok(());
         }
-        self.read(player, request, frame, shared, wake)
+        // The surface covers the box until the painter has its picture.
+        let result = self.read(player, request, frame, shared, wake);
+        self.surface = None;
+        result
+    }
+
+    /// The last frame of a finished clip, at the size of its box.
+    pub(super) fn last(&mut self, player: &MediaPlayer, shared: &Mutex<State>) -> Option<Picture> {
+        let room = Some(shared.lock().unwrap().room).filter(|r| r.0 != 0 && r.1 != 0);
+        copy(&mut self.readback, player, room).ok()
     }
 
     fn read(

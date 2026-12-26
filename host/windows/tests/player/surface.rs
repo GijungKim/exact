@@ -12,7 +12,7 @@ use crate::{
         video::attach,
         Player,
     },
-    AudioFile, AudioTrack, MediaFiles,
+    AudioEvent, AudioFile, AudioTrack, MediaFiles,
 };
 use display::frame::Clip;
 use std::{
@@ -105,7 +105,12 @@ fn play(handle: usize) -> Result<()> {
         let _ = tx.try_send(());
     });
     let mut reader = None;
-    let mut active = Player::open(load, source, Arc::new(|_| {}), |p| {
+    let (mailbox, end) = (state.clone(), signal.clone());
+    let stop = Arc::new(move |event| {
+        mailbox.lock().unwrap().stop(load, event);
+        let _ = end.upgrade().unwrap().try_send(());
+    });
+    let mut active = Player::open(load, source, stop, |p| {
         listen(p, load, &state, &wake, true)?;
         reader = Some(attach(p, load, state.clone(), signal, handle)?);
         Ok(())
@@ -176,8 +181,9 @@ fn play(handle: usize) -> Result<()> {
     // Queue a seek between the copy and Present. The copied frame is now stale.
     let count = unsafe { surface(&active).chain.GetLastPresentCount()? };
     let mailbox = state.clone();
+    let sought = track.clone();
     active.reader.as_mut().unwrap().inspect = Some(Box::new(move |_| {
-        mailbox.lock().unwrap().seek(&track, 0.55);
+        mailbox.lock().unwrap().seek(&sought, 0.55);
         Ok(())
     }));
     state.lock().unwrap().arrived(load);
@@ -219,6 +225,31 @@ fn play(handle: usize) -> Result<()> {
         let picture = state.lock().unwrap().take_frame("film").unwrap();
         assert_eq!(number(&picture), 5);
     }
+
+    // At the end the surface goes, and the painter gets the last frame.
+    let reader = active.reader.as_mut().unwrap();
+    (reader.inspect, reader.composition_failed) = (None, false);
+    request(&mut active)?;
+    assert!(surface(&active).presented());
+    track.paused = false;
+    {
+        let mut mailbox = state.lock().unwrap();
+        mailbox.update(Some(&track));
+        mailbox.seek(&track, 2.55);
+    }
+    let deadline = Instant::now() + Duration::from_secs(15);
+    while !state.lock().unwrap().over(load) {
+        turn(&mut active)?;
+        rx.recv_timeout(deadline.saturating_duration_since(Instant::now()))
+            .expect("the end");
+    }
+    turn(&mut active)?;
+    assert!(active.reader.is_none());
+    let mut mailbox = state.lock().unwrap();
+    assert!(matches!(mailbox.take_event(true), Some(AudioEvent::Ended)));
+    mailbox.place(Target::Painter);
+    let last = mailbox.take_frame("film").expect("the last frame");
+    assert_eq!((last.width, last.height, number(&last)), (1920, 1080, 29));
     eprintln!("1080p (contrast, frame) before and after paused seek: {first:?}, {after:?}");
     Ok(())
 }

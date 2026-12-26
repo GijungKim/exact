@@ -101,7 +101,15 @@ impl Playback {
                         let source = files
                             .source(&track.source, video, || shared.lock().unwrap().reader(load))?;
                         let mut reader = None;
-                        let mut active = Player::open(load, source, finish.clone(), |player| {
+                        let (mailbox, signal) = (shared.clone(), opened.clone());
+                        let stop = Arc::new(move |event| {
+                            if mailbox.lock().unwrap().stop(load, event) {
+                                if let Some(tx) = signal.upgrade() {
+                                    let _ = tx.try_send(());
+                                }
+                            }
+                        });
+                        let mut active = Player::open(load, source, stop, |player| {
                             if timed {
                                 listen(player, load, &shared, &wake, seekable)?;
                             }
@@ -315,6 +323,10 @@ struct Player {
 
 impl Player {
     fn update(&mut self, shared: &Mutex<State>, wake: &dyn Fn()) -> Result<()> {
+        if shared.lock().unwrap().over(self.load) {
+            self.end(shared, wake);
+            return Ok(());
+        }
         let desired = || shared.lock().unwrap().playback(self.load);
         let Some(settings @ (paused, volume, validated)) = desired() else {
             return Ok(());
@@ -366,6 +378,15 @@ impl Player {
             reader.show(&self.player, self.load, shared, wake)?;
         }
         Ok(())
+    }
+
+    /// The surface goes with the reader, once the window has the last frame.
+    fn end(&mut self, shared: &Mutex<State>, wake: &dyn Fn()) {
+        let mut reader = self.reader.take();
+        let last = reader.as_mut().and_then(|r| r.last(&self.player, shared));
+        if shared.lock().unwrap().end(self.load, last) {
+            wake();
+        }
     }
 
     fn open(

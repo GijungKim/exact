@@ -1156,6 +1156,9 @@ The optional D3D11 and DirectComposition tally measures presentation. W1 still r
     composition target. If the device is removed or reset, release the
     target and retry once. If the chain cannot open or present, keep the
     same decoder and use the painter for the rest of the load.
+  - When a clip ends or fails, give the painter its last frame at the size
+    of the box before the app hears of it, and release the surface. The app
+    can then pause, scroll or cover the finished video without a decoder.
   - For the painter, copy through a staging texture at up to 960 by 540
     pixels while playing. Respect row pitch and convert BGRA to RGBA.
     Avoid readback while minimized or while a playing frame awaits pickup.
