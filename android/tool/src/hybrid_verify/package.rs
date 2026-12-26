@@ -243,7 +243,7 @@ fn compile_only_classes(src: &Path) -> impl Iterator<Item = &'static str> {
         SettingsStubKt WheelScrollStubKt ScrollSnapStubKt PullRefreshStubKt LayoutPanStubKt PopoverAnchorStubKt PopoverStubKt RouteSheetsStubKt RouteZoomStubKt TextBoxStubKt TextSelectionStubKt TextDecorationStubKt TextDecorationKt TextLanguageStubKt ScrollClipStubKt
         ExactDocumentActivityStubKt orientation/ScreenActivityStubKt orientation/OrientationActivityStubKt power/WakeActivityStubKt ShareStubKt HapticsStubKt SoundsStubKt OpenUrlStubKt ExactGradientsStubKt AtomsStubKt AppSchemeStubKt
          SelectMenuStubKt ExactBackdropBlurStubKt CanvasEffectsKt
-         ExactPickerHostStubKt TimePickerStubKt CaretStubKt CompositionStubKt DisclosureStubKt FieldLengthStubKt FieldDecorationsStubKt FieldCommandsStubKt ProgressStubKt TogglesStubKt SliderStubKt SpinbuttonStubKt ChildOrderStubKt MaterialBackdropStubKt SceneOverflowStubKt ListRevealsStubKt PlacementStubKt
+         ExactPickerHostStubKt TimePickerStubKt CaretStubKt CompositionStubKt DisclosureStubKt FieldLengthStubKt FieldDecorationsStubKt FieldCommandsStubKt ProgressStubKt TogglesStubKt SliderStubKt SpinbuttonStubKt ChildOrderStubKt MaterialBackdropStubKt SceneOverflowStubKt ListRevealsStubKt PlacementStubKt BoundShapesStubKt
         ScrollDragsStubKt FieldSchemeStubKt ExactDynamicPaletteStubKt
          ExactLocalCallsStubKt ExactAudioHostStubKt PlaybackLevelStubKt ExactWallClockStubKt PreferredLanguagesStubKt OffsetWakeStubKt ExactPageStubKt PlayerReportsStubKt MediaSeekStubKt MotionTransactionStubKt WindowSchemeStubKt MotionPreferenceStubKt KeyboardMotionStubKt KeyboardDismissalStubKt KeySurfaceStubKt ShortcutsStubKt
         SnapChangesStubKt
