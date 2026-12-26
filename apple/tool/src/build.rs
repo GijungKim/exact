@@ -684,7 +684,7 @@ fn build_at(
             || reloadable
             || hooks.needs_native_hints(&plan)
             || own.config.uikit.hatches
-            || (dedicated && !own.is_core() && (shortcuts || own.config.uikit.button_hints));
+            || (dedicated && !own.is_core() && (shortcuts || own.config.button_hints));
         sources.swift(flags.nav_chrome, "swift/Chrome");
         let segments = reloadable || selection::headers::controls(&plan).segments;
         own.config.title_segments = flags.nav_chrome && segments;

@@ -241,6 +241,7 @@ selection_flags! {
         clipboard_writer: false from exact_core_plan::clipboard_writer_required(plan),
         header_default: true [hint] from selection::header_default(plan),
         title_segments: true from selection::headers::controls(plan).segments,
+        button_hints: true [hint] from selection::native_property(plan, &[PropId::AccessibilityHint]),
         invokers: true,
         interest: true [input] from selection::native_property(plan, &[PropId::Interestfor]),
         file_picker: true from selection::native(plan, "File"),

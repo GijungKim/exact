@@ -341,7 +341,6 @@ pub struct UIKitFeatures {
     pub(super) bar_menus: bool,
     pub(super) leading_titles: bool,
     pub(super) shortcut_rows: bool,
-    pub(super) button_hints: bool,
     pub(super) press_detail: bool,
     pub(super) arrangement: bool,
     pub(super) hatches: bool,
@@ -448,6 +447,7 @@ pub struct CoreArchivePlan {
     pub bound_path: bool,
     pub sizing_titles: bool,
     pub button_subtitles: bool,
+    pub button_hints: bool,
     pub date_picker: bool,
     pub control_label: bool,
     pub select_control: bool,
@@ -591,7 +591,7 @@ pub(super) fn plan_cfgs(plan: &CoreArchivePlan) -> impl Iterator<Item = &'static
     let mac = plan.appkit_host;
     cfgs([
         (plan.select_control, "exact_select_control"),
-        (plan.uikit.button_hints, "exact_advisory"),
+        (plan.button_hints, "exact_advisory"),
         (plan.uikit.press_detail, "exact_press_detail"),
         (plan.localized, "exact_localized"),
         (plan.bundle_version, "exact_bundle_version"),
