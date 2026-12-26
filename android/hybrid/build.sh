@@ -531,6 +531,7 @@ for option in \
     "$has_shared_elements:shared_elements" \
     "$has_sounds:sounds" \
     "$has_root_settings:root_settings" \
+    "$has_shared_settings:shared_settings" \
     "$has_swipe_toggles:swipe_toggles" \
     "$has_wakelock:wakelock"
 do
