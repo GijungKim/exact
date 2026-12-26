@@ -56,7 +56,7 @@ private struct SCContentFilter: Sendable {
     precondition(
       filter.style == .window && !configuration.capturesAudio && !configuration.includeChildWindows)
     precondition(configuration.width == 1920 && configuration.height == 1080)
-    precondition(configuration.minimumFrameInterval == CMTime(value: 1, timescale: 60))
+    precondition(configuration.minimumFrameInterval == .zero)
   }
   func addStreamOutput(
     _ frames: WindowFrames, type: SCStreamOutputType, sampleHandlerQueue: DispatchQueue

@@ -100,7 +100,7 @@ private final class WindowSession: NSObject, SCContentSharingPickerObserver, SCS
     let scale = CGFloat(filter.pointPixelScale)
     options.width = Int(ceil(filter.contentRect.width * scale))
     options.height = Int(ceil(filter.contentRect.height * scale))
-    options.minimumFrameInterval = CMTime(value: 1, timescale: 60)
+    options.minimumFrameInterval = .zero
     options.pixelFormat = kCVPixelFormatType_32BGRA
     options.ignoreShadowsSingleWindow = true
     options.includeChildWindows = false

@@ -364,6 +364,8 @@ Replace `FrameProbe()` in `macos/Provider.swift` with your own
 serial queue off the main thread. Use the Metal texture only during the
 call. Finish reading it before returning. The capture time is a `CMTime`,
 the pixel format is BGRA and `validRect` is in pixels within the texture.
+The texture keeps its initial size, so a smaller window fills only part of
+it and macOS scales a larger window down to fit.
 
 ### Move the window and hold its shape
 
