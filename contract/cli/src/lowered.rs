@@ -12,6 +12,7 @@ use std::collections::BTreeMap;
 
 mod host_checks;
 mod selected;
+pub(crate) use host_checks::word;
 use host_checks::{search_controls, selection_actions, sidebar_tabs};
 pub(crate) use selected::CheckedSelection;
 use selected::{compile_loaded_lowered_with_holes, declare_inferred_types};
@@ -382,6 +383,7 @@ fn compile_loaded_once(
     search_controls(&file, host)
         .and_then(|()| selection_actions(&file, host))
         .and_then(|()| sidebar_tabs(&file, host))
+        .and_then(|()| crate::text_ranges::refuse(&file, host))
         .map_err(|e| vec![sources.resolve(e.into())])?;
     if let Some(host) = host.filter(|h| *h != "web") {
         let mut steps = file
