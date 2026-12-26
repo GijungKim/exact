@@ -1402,6 +1402,7 @@ fn build_at(
             alerts: is_resident,
             visual_effects: is_resident,
             snap: is_resident,
+            scrolls_left: is_resident,
             hrefs: is_resident,
             viewport: is_resident,
             ..Default::default()
