@@ -327,6 +327,7 @@ pub(super) struct SwiftHooks {
     pub field_atom_checks: bool,
     pub atom_press_checks: bool,
     pub run_checks: bool,
+    pub fit_checks: bool,
     pub selected_run_checks: bool,
     pub measured_checks: bool,
     /// A label can own the selection of its paragraph.
@@ -582,6 +583,7 @@ impl SwiftHooks {
             field_atom_checks, "field-atoms", "FieldAtomChecks";
             atom_press_checks, "press-atoms", "AtomPressChecks";
             run_checks, "runs", "RunChecks";
+            fit_checks, "fitting", "FitChecks";
             selected_run_checks, "selected-runs", "SelectedRunChecks";
             measured_checks, "measured", "MeasuredChecks";
             fields_acceptance, "fields", "FieldChecks";
