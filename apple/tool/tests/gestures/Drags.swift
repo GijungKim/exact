@@ -66,6 +66,54 @@ final class Observe: XCTestCase {
     }
   }
 
+  func testCardDelete() {
+    continueAfterFailure = false
+    let app = XCUIApplication(bundleIdentifier: "PRODUCT_IDENTIFIER")
+    app.launch()
+    defer { app.terminate() }
+    let story = app.staticTexts["A short story"]
+    let essay = app.staticTexts["An essay"]
+    XCTAssertTrue(story.waitForExistence(timeout: 8))
+    let start = story.frame
+    func drag(_ card: XCUIElement, _ x: CGFloat, _ y: CGFloat = 0) {
+      let from = app.coordinate(withNormalizedOffset: .zero)
+        .withOffset(CGVector(dx: app.frame.width - 60, dy: card.frame.midY))
+      from.press(
+        forDuration: 0, thenDragTo: from.withOffset(CGVector(dx: x, dy: y)), withVelocity: 400,
+        thenHoldForDuration: 0.1)
+    }
+    func settle(_ message: String, _ done: @escaping () -> Bool) {
+      let ready = NSPredicate { _, _ in done() }
+      let wait = XCTNSPredicateExpectation(predicate: ready, object: nil)
+      XCTAssertEqual(XCTWaiter.wait(for: [wait], timeout: 5), .completed, message)
+    }
+    let storyDelete = app.buttons["A short story-delete"]
+    let essayDelete = app.buttons["An essay-delete"]
+    // A closed card's Delete waits past the card, where the swipe clips it.
+    let edge = storyDelete.frame.minX
+    func shows(_ delete: XCUIElement) -> Bool { abs(delete.frame.maxX - edge) < 1 }
+    func waits(_ delete: XCUIElement) -> Bool { abs(delete.frame.minX - edge) < 1 }
+    drag(story, -110)
+    settle("a short swipe reveals Delete") { shows(storyDelete) && waits(essayDelete) }
+    drag(essay, -110)
+    settle("the second card closes the first") { shows(essayDelete) && waits(storyDelete) }
+    app.staticTexts["Reading queue"].tap()
+    settle("a tap elsewhere closes the card") { waits(essayDelete) }
+    drag(story, 0, -120)
+    settle("a vertical drag on a card scrolls the queue") {
+      story.frame.minY < start.minY - 60 && waits(storyDelete)
+    }
+    XCTAssertTrue(app.staticTexts["6 left"].exists)
+    drag(essay, -280)
+    settle("a full swipe deletes") { app.staticTexts["5 left"].exists && !essay.exists }
+    let poem = app.staticTexts["A poem"]
+    let poemDelete = app.buttons["A poem-delete"]
+    drag(poem, -110)
+    settle("Delete is offered again") { shows(poemDelete) }
+    poemDelete.tap()
+    settle("a tap on Delete deletes") { app.staticTexts["4 left"].exists && !poem.exists }
+  }
+
   func testListKeepsItsDrag() throws { try drive([]) }
   func testSeededListLosesItsDrag() throws {
     try drive(["--applier-seed", "coasting-pager-keeps-touch"])
