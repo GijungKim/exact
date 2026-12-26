@@ -653,6 +653,21 @@ impl SourceMap {
                 format!("`{target}` does not report the character under the pointer. Omit `characterRange` or target web, macOS or iOS."),
             ));
         }
+        for (at, node) in plan.nodes.iter().enumerate() {
+            let image = node.node_type == NodeType::Image as u8;
+            let sized = image
+                && node.handlers.iter().any(|id| {
+                    let h = plan.handler(id);
+                    h.event == exact_plan::EventKind::Load
+                        && plan.takes_record(core::iter::once(h), 0, |_| true)
+                });
+            if sized {
+                errors.push(refusal(
+                    "image-load-target", sites.nodes[at].span,
+                    format!("`{target}` does not report the size of a loaded image. Omit the `ImageLoadEvent` parameter of its `load` action or target web."),
+                ));
+            }
+        }
         if let Some(read) = sites.event_fields.get("FocusEvent.within") {
             errors.push(refusal(
                 "focus-within-target", read.first,

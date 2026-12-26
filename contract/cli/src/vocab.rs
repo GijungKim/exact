@@ -209,6 +209,7 @@ const CONTROL_RECORDS: &[(&str, &str, &str)] = &[
     ("TextRange", "press", "`press=act` on a button with `-exact-menu=\"selection\"` can hand its action the selected `TextRange`, which `commitTextRange(range=, replacement=)` takes back (LLP 1258.001 D3.2)"),
     ("MarkdownSelection", "select", "`select=act` on the Markdown editor calls `action act(selection: MarkdownSelection)`; its `atom` is the selected atom's source"),
     ("FrameNavigation", "navigate", "`navigate=act` on an `iframe` calls `action act`, or `action act(event: FrameNavigation)` for its `FrameNavigation` (LLP 1020.002 D2)"),
+    ("ImageLoadEvent", "load", "`load=act` on an `image` calls `action act`, or `action act(event: ImageLoadEvent)` for its `ImageLoadEvent`"),
 ];
 
 fn event(name: &str) -> Option<Event> {
@@ -235,10 +236,11 @@ fn event(name: &str) -> Option<Event> {
     if handlers.is_empty() {
         return None;
     }
-    // The compiler declares TapEvent and PanEvent only for a handler that takes one.
-    let probe = r#"component G(tap: action(TapEvent), pan: action(number, number, PanEvent)):
+    // The compiler declares these three records only for a handler that takes one.
+    let probe = r#"component G(tap: action(TapEvent), pan: action(number, number, PanEvent), loaded: action(ImageLoadEvent)):
   view:
     column gesture="tap(taps=2); pan" dblclick=tap panrelease=pan
+      image src="a.png" alt="" load=loaded
 "#;
     let shapes = contract_syntax::parse(probe)
         .ok()
