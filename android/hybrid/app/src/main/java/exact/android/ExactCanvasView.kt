@@ -115,6 +115,7 @@ class ExactCanvasView(
     internal val primitives = CanvasPrimitives(density, measurer, vectors, themeState)
 
     private val scroller = OverScroller(context)
+    private val drags = if (SCROLL_DRAGS) scrollDrags(this, scene) else null
     internal val edges = ScrollEdges(context)
     private var velocityTracker: VelocityTracker? = null
 
@@ -262,6 +263,7 @@ class ExactCanvasView(
 
     internal fun cancelActiveInteractionForPredictiveBack() {
         if (KEYBOARD_DISMISSAL) scene.keyboardDismissal.dragEnded(0f)
+        if (SCROLL_DRAGS) drags?.ended()
         if (SLIDERS) scene.cancelSlide(this)
         if (PULL_REFRESH) scene.cancelPull(this)
         if (LAYOUT_PANS) gestures.cancelLayoutPan(downHit)
@@ -1150,6 +1152,7 @@ class ExactCanvasView(
                         if (KEYBOARD_DISMISSAL) scene.nodes[lock.nodeId]?.let {
                             scene.keyboardDismissal.dragBegan(this, it, lock.axis == SCROLL_AXIS_X)
                         }
+                        if (SCROLL_DRAGS) scene.nodes[lock.nodeId]?.let { drags?.began(it) }
                         if (LIST_PLACEMENT && lock.axis == SCROLL_AXIS_Y) {
                             downHit?.let { scene.placements.begin(scene, activeScrollId, it) }
                         }
@@ -1280,10 +1283,12 @@ class ExactCanvasView(
             reportVelocity(0f)
             reports.flush(renderRootOverride, captured = capturedScroll)
         }
+        if (SCROLL_DRAGS) drags?.ended(across, velocity, scroller.takeIf { flinging })
     }
 
     private fun cancelScroll() {
         if (KEYBOARD_DISMISSAL) scene.keyboardDismissal.dragEnded(0f)
+        if (SCROLL_DRAGS) drags?.ended()
         if (PULL_REFRESH) scene.cancelPull(this)
         if (LIST_PLACEMENT && activeScrollAxis == SCROLL_AXIS_Y) scene.placements.rest(scene, activeScrollId, downHit)
         val captured = capturedScroll

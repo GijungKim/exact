@@ -211,6 +211,7 @@ fn main() {
                 "--has-pull-refresh" => exact_core_link::plan_uses_refresh(&plan),
                 "--has-key-routes" => exact_core_plan::routes_keys(&plan),
                 "--has-keyboard-dismissal" => exact_core_plan::keyboard_dismissal(&plan),
+                "--has-scroll-drags" => exact_core_plan::scroll_drags(&plan),
                 "--has-dialogs" => {
                     exact_core_link::plan_uses_dialogs(&plan)
                         || exact_core_link::plan_uses_route_sheets(&plan)
