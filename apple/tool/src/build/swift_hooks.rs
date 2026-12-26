@@ -460,6 +460,7 @@ pub(super) struct SwiftHooks {
     pub ibex_carrier: bool,
     pub app_http: bool,
     pub app_upload: bool,
+    pub app_download: bool,
     pub delivery: DeliveryHooks,
     /// The sign-in hooks of an app whose manifest signs in, for its callback (`auth.rs`).
     pub auth: Option<String>,
