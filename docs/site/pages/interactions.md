@@ -988,6 +988,29 @@ A button, a box, a text, an image and an SVG can take `dblclick` there. `exact c
 
 See [Motion and gestures](motion.md#gestures) for the gesture clauses, their defaults and examples of drag handles.
 
+### Place a card beside the hovered element
+
+On the web, iOS and macOS, an action for `hover` can take a `HoverEvent` after the boolean. `x`, `y`, `width` and `height` are the element's box, measured from the viewport. An element inside a paragraph can wrap, so its box is the part in the line under the pointer. When the pointer leaves, the four numbers are zero.
+
+```contract
+component Task:
+  state open = false
+  state left = 0
+  state top = 0
+  action point(inside: bool, e: HoverEvent):
+    open = inside
+    if inside:
+      left = e.x
+      top = e.y + e.height + 4
+  view:
+    main width="100%" height="100%" position="relative":
+      text:
+        text "Waits for "
+        text "Review" padding="0 6px" border="1px solid -exact-separator" border-radius=6 hover=point
+      if open:
+        text "Two people have it open." position="absolute" left=left top=top
+```
+
 ### Give a button its own hit shape
 
 A button takes a press anywhere in its box. To keep the corners out, put the button in a box with a `border-radius` and `overflow="hidden"`. On the web, iOS, Android and macOS, a press outside the rounded edge then goes to what lies below. The clip would also cut off a shadow, so draw the shadow on a box around it. That box is square, so give it `pointer-events="none"`, and give the button `pointer-events="auto"`.
