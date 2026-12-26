@@ -363,9 +363,9 @@ Replace `FrameProbe()` in `macos/Provider.swift` with your own
 `WindowFrameConsumer` in the same module. Its `consume` method runs on a
 serial queue off the main thread. The capture time is a `CMTime`,
 the pixel format is BGRA and `validRect` is in pixels within the texture.
-When the window changes size, the stream adjusts the texture to match.
-Check each frame's dimensions and read only `validRect`. While the change
-takes effect, the image can be scaled to fit the previous texture.
+When the window size stays the same for 100 ms, the stream adjusts the
+texture to match. During a drag, the image can be scaled to fit the
+previous texture. Check each frame's dimensions and read only `validRect`.
 
 Finish reading the texture before `consume` returns, or call `frame.keep()`
 to keep it without copying the pixels. A session can keep two frames at

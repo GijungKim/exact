@@ -107,11 +107,13 @@ private final class WindowSession: NSObject, SCContentSharingPickerObserver, SCS
         return
       }
       frames.started()
-      for await next in frames.sizes.stream {
+      for await change in frames.resizes.stream {
         guard !frames.ended else { return }
-        guard next != size else { continue }
-        try await stream.updateConfiguration(next.configuration)
-        size = next
+        guard change.size != size else { continue }
+        try await Task.sleep(until: change.deadline, clock: .continuous)
+        guard frames.wants(change) else { continue }
+        try await stream.updateConfiguration(change.size.configuration)
+        size = change.size
       }
     } catch {
       if !frames.ended { stop(Self.reason(for: error)) }
@@ -167,9 +169,14 @@ private final class WindowFrames: NSObject, SCStreamOutput, Sendable {
     let rect: CGRect
   }
 
+  struct Resize: Equatable {
+    let size: WindowSize
+    let deadline = ContinuousClock.now + .milliseconds(100)
+  }
+
   struct Queue {
     var pending: Picture?
-    var size: WindowSize?
+    var resize: Resize?
     var draining = false
     var skipped = 0
     var phase = "choosing"
@@ -178,7 +185,7 @@ private final class WindowFrames: NSObject, SCStreamOutput, Sendable {
   }
 
   let reader: AsyncStream<WindowCaptureState>.Continuation
-  let sizes = AsyncStream<WindowSize>.makeStream(bufferingPolicy: .bufferingNewest(1))
+  let resizes = AsyncStream<Resize>.makeStream(bufferingPolicy: .bufferingNewest(1))
   let input = DispatchQueue(label: "window-capture.input")
   let output = DispatchQueue(label: "window-capture.consumer")
   private let queue = OSAllocatedUnfairLock(uncheckedState: Queue())
@@ -197,6 +204,10 @@ private final class WindowFrames: NSObject, SCStreamOutput, Sendable {
 
   var ended: Bool { queue.withLockUnchecked { !$0.acceptsFrames } }
 
+  func wants(_ change: Resize) -> Bool {
+    queue.withLockUnchecked { $0.acceptsFrames && $0.resize == change }
+  }
+
   func started() {
     queue.withLockUnchecked { state in
       guard state.phase == "choosing" else { return }
@@ -213,7 +224,7 @@ private final class WindowFrames: NSObject, SCStreamOutput, Sendable {
       return state.skipped
     }
     guard let skipped else { return }
-    sizes.continuation.finish()
+    resizes.continuation.finish()
     reader.yield(.init(state: "ended", reason: reason, skipped: Double(skipped)))
     reader.finish()
   }
@@ -256,9 +267,10 @@ private final class WindowFrames: NSObject, SCStreamOutput, Sendable {
   private func offer(_ picture: Picture?, size: WindowSize? = nil) {
     let schedule = queue.withLockUnchecked { state in
       guard state.acceptsFrames else { return false }
-      if let size, size != state.size {
-        state.size = size
-        sizes.continuation.yield(size)
+      if let size, size != state.resize?.size {
+        let change = Resize(size: size)
+        state.resize = change
+        resizes.continuation.yield(change)
       }
       let next = picture == nil ? "paused" : "running"
       let replaced = state.pending != nil && picture != nil

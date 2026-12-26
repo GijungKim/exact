@@ -318,9 +318,12 @@ private final class Probe: WindowFrameConsumer {
     let restarted = await starts.next()!
     var changes = restarted.sizes.stream.makeAsyncIterator()
     try restarted.send(15, rect: full, contentScale: 0.75)
+    restarted.drain()
+    try restarted.send(16, rect: full, contentScale: 0.5)
     let independent = await kept.next()!
     precondition(number(independent!.texture) == 15)
-    _ = await changes.next()
+    let lastSize = await changes.next()
+    precondition(lastSize == CGSize(width: 3840, height: 2160))
     let active = await next.next()
     precondition(active?.state == "running")
     restarted.finishResize(.failure(CancellationError()))
