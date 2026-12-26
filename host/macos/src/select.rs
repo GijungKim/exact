@@ -291,7 +291,8 @@ selection_flags! {
         // The scene's entry is for iOS; this host publishes its window itself.
         page: false,
         shared_settings: true derived(base.multi_window && base.archive_plan.root_settings),
-        timer_delays: true from plan.has_timer_delays(),
+        timer_delays: true from plan.has_timer_delays() || config.any_expression,
+        any_expression: false from config.any_expression,
     }
     swift(plan, config, release, local_views, app_modules) deriving_from base {
         worker_engine: false,
