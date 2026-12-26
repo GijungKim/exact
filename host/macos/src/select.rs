@@ -329,6 +329,8 @@ selection_flags! {
             || base.color_differentiation || base.show_borders),
         default_focus: true from exact_core_plan::default_focus(plan),
         access_actions: true from exact_core_plan::access_actions(plan),
+        access_details: true from exact_core_plan::access_details(plan),
+        speak_as: true from exact_core_plan::speak_as(plan),
         stepper: true from exact_core_plan::needs_stepper(plan),
         live_regions: true from selection::native_property(plan, &[PropId::AccessibilityLive])
             || selection::has_role(plan, &["alert", "status"]),
