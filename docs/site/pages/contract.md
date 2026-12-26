@@ -672,7 +672,7 @@ component ContactRow(contact: Contact, toggle: action(string), compact: bool = f
 
 ### provide and inject
 
-`provide` makes a value available to every component in the providing component's view, without a prop at each use. A component reads it with `inject` and its type. The nearest providing component wins.
+`provide` makes a value available to every component in the providing component's view, without a prop at each use. A component reads it with `inject` and its type. Repeat a list's maximum there, as in `rows: Row[50]`. With `rows: Row[]` the component's actions read a list without a limit, which [`lower-termination-bound`](https://github.com/expo/exact/blob/main/diag/REFERENCE.md#lower-termination-bound) warns about. The nearest providing component wins.
 
 ```contract
 component App:
@@ -1456,6 +1456,8 @@ A keyed `for` row can call a timed child directly in a `column` or a virtualized
 Moving a row or editing a prop preserves a `mount` deadline. Removing the row cancels its timer. In a virtualized list, native hosts discard the timer with the row's state when it leaves the mounted window. Scrolling back starts a fresh timer. On the web, stateful rows keep their state and timers offscreen.
 
 A row can follow a value from its parent. In `task follow key=selected:` with the body `change(sync)`, each row runs `sync` when it mounts and after `selected` changes. Moving a row does not run it.
+
+A `change` task does not run in the same step as the action that changed its key. The app runs it right after. In a test, write `clock settle` after the `tap`, because [`clock data`](testing.md) lands replies and runs no timers.
 
 For an optional `match` arm, a tab panel or a route screen, declare the task in the root and pass values and actions as props.
 
