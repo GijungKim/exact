@@ -382,8 +382,8 @@ fn android_links_a_range_and_refuses_the_inputs_it_cannot_draw() {
     for (kind, repair) in [
         ("range", None),
         ("radio", Some("button")),
-        ("time", Some("select")),
-        ("datetime-local", Some("type=\"date\"")),
+        ("time", None),
+        ("datetime-local", None),
         ("color", Some("text field")),
         ("month", Some("text field")),
         ("week", Some("text field")),

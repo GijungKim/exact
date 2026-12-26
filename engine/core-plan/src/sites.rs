@@ -808,9 +808,16 @@ pub fn alert_checkboxes(p: &Plan) -> bool {
     })
 }
 
-/// Products with a date control need the native calendar picker.
+/// Products with a date or time control need the native calendar or clock.
 pub fn needs_date_picker(p: &Plan) -> bool {
-    controls_of_kind(p, LayoutKind::Date).next().is_some()
+    needs_time_picker(p) || controls_of_kind(p, LayoutKind::Date).next().is_some()
+}
+
+/// Whether the plan mounts an input for a time, or for a date with a time.
+pub fn needs_time_picker(p: &Plan) -> bool {
+    [LayoutKind::Time, LayoutKind::DateTimeLocal]
+        .into_iter()
+        .any(|kind| controls_of_kind(p, kind).next().is_some())
 }
 
 /// File inputs need a document picker on the target host.
