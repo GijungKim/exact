@@ -1247,7 +1247,7 @@ An evaluation that passes a limit stops, and its result is discarded. A publishe
 
 ## Built-in tags
 
-The compiler has 105 tags, including the headings `h1` to `h6`. Other tags with a hyphen, such as `map-view`, come from [native modules](../../@main/modules/AUTHORING.md). `contract vocab <tag>` prints what a tag sets.
+The compiler has 108 tags, including the headings `h1` to `h6`. Other tags with a hyphen, such as `map-view`, come from [native modules](../../@main/modules/AUTHORING.md). `contract vocab <tag>` prints what a tag sets.
 
 ### Layout and structure
 
@@ -1323,6 +1323,7 @@ On the vertical `text` itself, use physical sides such as `padding-top` and `mar
 | `fieldset`, `legend` | A group of controls and its caption. Put `legend` directly inside `fieldset`. The group’s `disabled` setting applies to every control except those inside its first legend. | All five |
 | `input`, `textarea` | A field. `type` chooses its kind. | All five. [Controls on each host](controls.md) lists the types. |
 | `select`, `option` | A choice from a list. | All five |
+| `optgroup` | Options of a `select` [under a heading](controls.md#group-options-under-headings), as in `optgroup label="Installed":`. It needs a `label`. | Web. For the other hosts, put the options directly in the `select`. |
 | `details`, `summary` | A section that opens and closes. The `summary` comes first, names the section and opens it. Keep the state with `open` and `toggle`. On the web you can omit both, and the browser keeps it. | All five, Windows |
 | `progress` | A progress bar with `value`, or a spinner without it. | All five. `start` with `end` runs on iOS, macOS and Android. |
 
@@ -1469,8 +1470,8 @@ Slider part colours must be 6- or 8-digit hex literals (`#RRGGBB` or `#RRGGBBAA`
 | State | Hosts |
 | --- | --- |
 | `:hover`, `:focus-visible` | Web. The other hosts accept the block and show the resting style. |
-| `:active` | Web, iOS, Android. macOS accepts the block and shows the resting style. iOS, Android and macOS take `background-color`, `opacity` and `scale` only (`color` and `cursor` are web-only). |
-| `#name:` in one of these three | Web, and in `:active` iOS and Android, with the rows of the line above. In `:hover` and `:focus-visible` the other hosts accept it and show the resting style. In `:active` macOS does too, and Linux and Windows refuse it. |
+| `:active` | Web, iOS, macOS, Android. iOS, macOS and Android take `background-color`, `opacity` and `scale` only (`color` and `cursor` are web-only). Linux and Windows refuse the block. |
+| `#name:` in one of these three | Web, and in `:active` iOS and Android, with the rows of the line above. In `:active`, macOS accepts the same rows as iOS and Android and shows the child's resting style, and Linux and Windows refuse the block. In `:hover` and `:focus-visible`, the other hosts accept it and show the resting style. |
 | `:disabled`, `:checked` | All five |
 
 A native control draws its own states, so most state blocks need an element that you style yourself, such as a `button` with `appearance="none"` (`lower-state-target`). Native buttons and list rows still accept `:active`, and native controls accept `:focus-visible` with `outline*` rows. `:hover` and `:focus-visible` require literal rows (`lower-state-literal`), while `:active`, `:disabled` and `:checked` accept expressions on an element (inside a plain `style`, all rows are literals).
