@@ -522,7 +522,15 @@ component App:
 - The action can take the selection as a `TextRange`, with `start` and `end`, and [replace that text later](contract-grammar.md#replace-a-range-later). A press on the button in the page gives the field's current selection, which can be empty.
 - Search fields, password fields, an `input` with `multiple` and an `input` whose `type` is not a literal cannot have a selection action. Put an ordinary button beside them.
 
-The web, Android, Linux and Windows refuse `-exact-menu="selection"`, even inside an `if page.platform` branch. For an app that also runs there, put the field and its button in a component and import it `by platform`, as in `use WordField from "./word.contract" by platform`. Keep an ordinary button in `word.contract`, and add `-exact-menu="selection"` in `word.ios.contract` and `word.macos.contract`. [Use another file on one platform](contract.md#use-another-file-on-one-platform) explains these files.
+To show the action in that menu alone, write `selection only`, as in `button "Look Up" aria-controls="word" -exact-menu="selection only" press=ask`:
+
+- The page has no button and no gap for it. Tab and VoiceOver do not find one there.
+- A shortcut in the button's `aria-keyshortcuts` still runs the action.
+- The button cannot take `display`. To make the action unavailable, set `disabled`, which dims it in the menu. An `if` around the button alone is refused, because the field has to come directly before it. Put both in the `if`.
+
+With `-exact-menu="selection"`, a button that `display="none"` hides is not in the menu either.
+
+The web, Android, Linux and Windows refuse both values, except in a branch that a build for them leaves out, such as `if page.platform == "ios":` with `page` from `exactPage()`. They refuse an action that takes a `TextRange` even then. For an app that also runs there, put the field and its button in a component and import it `by platform`, as in `use WordField from "./word.contract" by platform`. Keep an ordinary button in `word.contract`, and add `-exact-menu="selection"` in `word.ios.contract` and `word.macos.contract`. [Use another file on one platform](contract.md#use-another-file-on-one-platform) explains these files.
 
 ### External links on macOS
 
