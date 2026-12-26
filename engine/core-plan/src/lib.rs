@@ -510,6 +510,11 @@ pub fn access_actions(plan: &Plan) -> bool {
     binds_property(plan, crate::vocab::PropId::AccessibilityActions)
 }
 
+/// Whether an element can fly in from another place (LLP 1013.000).
+pub fn shared_elements(plan: &Plan) -> bool {
+    binds_property(plan, crate::vocab::PropId::SharedElement)
+}
+
 /// Whether an element declares the language of the texts in it.
 pub fn text_language(plan: &Plan) -> bool {
     binds_property(plan, crate::vocab::PropId::Lang)
