@@ -7,6 +7,10 @@ use exact_plan::input::{PlanInput, PlanRef};
 #[cfg(not(exact_core_product))]
 use exact_plan::Plan;
 
+// The linked keyframes name `alloc::borrow::Cow`.
+#[cfg(all(exact_core_product, exact_android_keyframes))]
+extern crate alloc;
+
 #[cfg(exact_core_product)]
 const LINKS: exact_core_plan::Links = include!(env!("EXACT_CORE_LINKS"));
 

@@ -550,6 +550,9 @@ impl Mirror {
                 if timing & (64 | 256) != 0 {
                     r.take(4);
                 }
+                if timing & 128 != 0 {
+                    let _ = r.string();
+                }
             }
         }
         let gestures = r.u32() as usize;

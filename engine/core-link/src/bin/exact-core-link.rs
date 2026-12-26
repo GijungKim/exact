@@ -46,6 +46,7 @@ const QUERIES: &[&str] = &[
     "--has-invokers",
     "--has-key-routes",
     "--has-keyboard-dismissal",
+    "--has-keyframes",
     "--has-layout-motion",
     "--has-link-role",
     "--has-list-placement",
@@ -165,6 +166,7 @@ fn main() {
                 "--has-scroll-snap" => native_tables::uses_scroll_snap(&plan),
                 "--has-press-detail" => plan.reads_mouse_record(),
                 "--has-list-placement" => exact_core_plan::lists::places(&plan),
+                "--has-keyframes" => exact_core_link::plan_uses_entry_keyframes(&plan),
                 "--has-layout-motion" => {
                     exact_core_plan::presentation::uses_layout_motion(&plan)
                         || exact_core_plan::shared_elements(&plan)

@@ -52,6 +52,8 @@ pub mod http;
 #[cfg(any(target_os = "android", exact_android_open_url))]
 mod jni;
 mod jni_measure;
+#[cfg(any(test, exact_android_keyframes))]
+mod keyframes;
 #[cfg(any(test, exact_layout_motion))]
 mod layout_motion;
 #[cfg(exact_local_calls)]

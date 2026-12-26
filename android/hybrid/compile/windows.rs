@@ -54,6 +54,7 @@ pub(crate) struct Features {
     box_shadows: bool,
     image_blur: bool,
     hit_slop: bool,
+    keyframes: bool,
     press: bool,
     access_actions: bool,
     tier2: bool,
@@ -119,6 +120,8 @@ impl Features {
         flags.extend(context.then_some("--cfg=exact_context_events"));
         let sizing_titles = exact_core_plan::sizing_titles(plan);
         flags.extend(sizing_titles.then_some("--cfg=exact_sizing_titles"));
+        let keyframes = link::plan_uses_entry_keyframes(plan);
+        flags.extend(keyframes.then_some("--cfg=exact_android_keyframes"));
         let live_options = exact_core_plan::select_mounts(plan).next().is_some();
         flags.extend(live_options.then_some("--cfg=exact_live_options"));
         let keyboard_dismissal = exact_core_plan::keyboard_dismissal(plan);
@@ -164,6 +167,7 @@ impl Features {
             box_shadows: link::plan_uses_box_shadow(plan),
             image_blur: link::plan_uses_foreground_blur(plan),
             hit_slop: link::plan_uses_hit_slop(plan),
+            keyframes,
             press: link::plan_uses_press_feedback(plan),
             access_actions: exact_core_plan::access_actions(plan),
             // The paragraph's measurer takes the language of a plain text too.
@@ -201,6 +205,9 @@ impl Features {
         if self.image_sizes {
             map.push_str(" Java_exact_android_images_ImageNative_report;");
         }
+        if self.keyframes {
+            map.push_str(" Java_exact_android_KeyframesNative_play;");
+        }
         map.push_str(" local: *; };");
         map
     }
@@ -226,7 +233,7 @@ impl Features {
             sources.push(src.join("clock/InstalledVersionStub.kt"));
             sources.push(src.join("clock/PreferredLanguages.kt"));
         }
-        let hit_test = self.inline_controls || self.rounded_clips;
+        let hit_test = self.inline_controls || self.rounded_clips || self.keyframes;
         for (selected, directory, name) in [
             (self.localized, "clock", "ExactWallClock"),
             (self.overflow, "scroll", "WheelScroll"),
@@ -242,6 +249,7 @@ impl Features {
             (self.box_shadows, "paint", "BoxShadow"),
             (self.image_blur, "paint", "ImageBlur"),
             (self.hit_slop, "geometry", "HitSlop"),
+            (self.keyframes, "keyframes", "Keyframes"),
             (self.press, "press", "PressFeedback"),
             (self.context, "press", "ContextPress"),
             (self.access_actions, "press", "ElementActions"),

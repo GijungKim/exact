@@ -1111,7 +1111,7 @@ class SceneState : SharedOwner() {
         var depth = 0
         val maxSteps = nodes.size
         while (cur != null) {
-            if (cur.isAxHidden || cur.opacity <= 0f) return true
+            if (cur.isAxHidden || cur.unseen) return true
             val pid = cur.parentId
             if (pid == 0) return false
             if (pid == cur.id || depth >= maxSteps) return true
@@ -1220,7 +1220,7 @@ class SceneState : SharedOwner() {
                 } else {
                     if (child.inert || child.isAxHidden) continue
                     if (skipNestedLive && (child.isAxLive || child.isAxLiveOff)) continue
-                    if (child.opacity * (transformFor?.invoke(child.id)?.opacity ?: 1f) <= 0f) continue
+                    if (child.foundOpacity(transformFor?.invoke(child.id)) <= 0f) continue
                 }
                 stack.add(child to if (caption == null && part.kind == KIND_TEXT) paragraphStart else -1)
             }

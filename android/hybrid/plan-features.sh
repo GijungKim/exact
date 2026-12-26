@@ -44,6 +44,7 @@ plan_answers \
     --has-invokers \
     --has-key-routes \
     --has-keyboard-dismissal \
+    --has-keyframes \
     --has-layout-motion \
     --has-link-role \
     --has-list-placement \
@@ -141,6 +142,7 @@ read -r \
     has_invokers \
     has_key_routes \
     has_keyboard_dismissal \
+    has_keyframes \
     has_layout_motion \
     has_link_role \
     has_placement \
