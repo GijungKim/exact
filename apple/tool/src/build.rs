@@ -523,7 +523,7 @@ fn build_at(
         own.config.share_html = commands.share_html;
         own.config.reveal_results = commands.reveal_results;
         hooks.field = commands.field;
-        keyboard_host = hooks.field || fold_env || hooks.native_views;
+        hooks.canvas_keyboard = canvas_config.is_some_and(|config| config.canvas_keyboard);
         own.config.field_length = (origin.is_none() || account) && enabled(selection::field_length);
         hooks.field_length = hooks.field && own.config.field_length;
         hooks.padded_fields = hooks.field && enabled(selection::field_insets);
@@ -1073,6 +1073,12 @@ fn build_at(
         hooks.fields_acceptance =
             development && matches!(app, "apple-fields" | "phase-field-composition");
         sources.swift(hooks.field_keys, "keyboard/FieldKeys");
+        let key_canvas = canvas_config.is_some_and(|config| config.key_canvas);
+        // A development host for a canvas links the key route only for an app that hears keys.
+        let key_surface = hooks.field_keys && (key_canvas || enabled(selection::key_box));
+        sources.swift(key_surface, "keyboard/KeySurface");
+        sources.swift(key_canvas, "keyboard/KeyCanvas");
+        sources.focus(key_surface);
         sources.swift(hooks.hover, "swift/Hover");
         let character = reloadable || plan.names_character();
         swift_link::context_sources(&mut sources, &hooks, character, own.is_tier2());
@@ -1164,6 +1170,7 @@ fn build_at(
         };
         hooks.prepare_background(&identifier, &manifest, &plan, app_bytecode.as_deref())?;
         hooks.select_image_readers(&plan, reloadable);
+        keyboard_host = hooks.keyboard_host();
         hooks.select_editors(search && origin.is_none(), keyboard_host, &mut sources);
         let chrome = flags.nav_chrome;
         let menus = own.config.bar_menus && hooks.alerts;
