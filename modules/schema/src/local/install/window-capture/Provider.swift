@@ -146,6 +146,8 @@ private final class WindowFrames: NSObject, SCStreamOutput, Sendable {
     var draining = false
     var skipped = 0
     var phase = "choosing"
+
+    var acceptsFrames: Bool { phase != "stopping" && phase != "ended" }
   }
 
   let reader: AsyncStream<WindowCaptureState>.Continuation
@@ -164,7 +166,7 @@ private final class WindowFrames: NSObject, SCStreamOutput, Sendable {
     self.reader = reader
   }
 
-  var ended: Bool { queue.withLockUnchecked { $0.phase == "ended" } }
+  var ended: Bool { queue.withLockUnchecked { !$0.acceptsFrames } }
 
   func started() {
     queue.withLockUnchecked { state in
@@ -196,7 +198,12 @@ private final class WindowFrames: NSObject, SCStreamOutput, Sendable {
       let status = info[.status] as? Int
     else { return }
     switch SCFrameStatus(rawValue: status) {
-    case .stopped: end("stopped")
+    case .stopped:
+      queue.withLockUnchecked { state in
+        guard state.acceptsFrames else { return }
+        state.phase = "stopping"
+        state.pending = nil
+      }
     case .blank, .suspended: offer(nil)
     case .complete:
       guard let buffer = sample.imageBuffer, sample.presentationTimeStamp.isNumeric,
@@ -215,7 +222,7 @@ private final class WindowFrames: NSObject, SCStreamOutput, Sendable {
 
   private func offer(_ picture: Picture?) {
     let schedule = queue.withLockUnchecked { state in
-      guard state.phase != "ended" else { return false }
+      guard state.acceptsFrames else { return false }
       let next = picture == nil ? "paused" : "running"
       let replaced = state.pending != nil && picture != nil
       if replaced { state.skipped += 1 }

@@ -48,6 +48,7 @@ private struct SCContentFilter: Sendable {
 @MainActor private final class SCStream {
   static let starts = AsyncStream<SCStream>.makeStream()
   private var frames: WindowFrames!
+  weak var lastImage: CVPixelBuffer?
   var stopped = false
 
   @available(macOS 15.2, *)
@@ -79,6 +80,7 @@ private struct SCContentFilter: Sendable {
     precondition(
       CVPixelBufferCreate(nil, 1920, 1080, kCVPixelFormatType_32BGRA, attributes, &image) == 0)
     let buffer = image!
+    lastImage = buffer
     CVPixelBufferLockBaseAddress(buffer, [])
     CVPixelBufferGetBaseAddress(buffer)!.storeBytes(of: UInt32(number), as: UInt32.self)
     CVPixelBufferUnlockBaseAddress(buffer, [])
@@ -182,16 +184,37 @@ private final class Probe: WindowFrameConsumer {
     probe.resume.signal()
     let newest = await received.next()
     precondition(newest == 5)
+    let stillBorrowed = { [weak image = source.lastImage] in image != nil }
     try source.send(6)
+    precondition(stillBorrowed() && source.lastImage != nil)
     selected.streamDidBecomeInactive(source)
     _ = await stops.next()
     let closed = await states.next()
     precondition(closed?.reason == "window-closed" && closed?.skipped == 2)
     let finished = await states.next()
-    precondition(finished == nil && source.stopped)
+    precondition(finished == nil && source.stopped && source.lastImage == nil)
     probe.resume.signal()
     try source.send(7)
     source.drain()
+    precondition(!stillBorrowed())
+
+    for (code, reason) in [
+      (SCStreamError.noCaptureSource, "window-closed"), (.userStopped, "stopped"),
+    ] {
+      var closing = open().makeAsyncIterator()
+      let delegate = picker.observer!
+      delegate.contentSharingPicker(picker, didUpdateWith: .init(), for: nil)
+      let gone = await starts.next()!
+      try gone.send(0, .suspended)
+      try gone.send(0, .stopped)
+      try gone.send(9)
+      gone.drain()
+      let error = NSError(domain: SCStreamErrorDomain, code: code.rawValue)
+      delegate.stream(gone, didStopWithError: error)
+      _ = await stops.next()
+      let terminal = await closing.next()
+      precondition(terminal?.reason == reason)
+    }
 
     let live = open()
     picker.observer!.contentSharingPicker(picker, didUpdateWith: .init(), for: nil)
