@@ -2342,8 +2342,8 @@ private `<activity>` with a fully qualified class name, explicit
 and an activity’s `android:fitsSystemWindows`, which change nothing.
 Only requested declarations enter the app. A module’s own manifest
 cannot approve a library. Besides permissions it can declare
-[services of its own](#run-an-android-service-from-a-module) and the query
-for the `android.intent.action.TTS_SERVICE` intent.
+[services of its own](#run-an-android-service-from-a-module), private
+content providers and the query for the `android.intent.action.TTS_SERVICE` intent.
 
 For a provider, copy its authority, export and enablement settings,
 permissions, metadata and intent filters. Keep `${applicationId}` in
@@ -2363,6 +2363,24 @@ with `androidx.core.app.CoreComponentFactory`.
   </provider>
 </application>
 ```
+
+To share a file from private storage, a module can declare a
+[content provider](https://developer.android.com/guide/topics/providers/content-provider-creating)
+in its own Kotlin package. Give the class a public constructor with no
+arguments. For a module named `photos`, put the following element inside
+`<application>` in both `modules/photos/android/AndroidManifest.xml` and
+the app’s `android/AndroidManifest.xml`.
+
+```xml
+<provider android:name="exact.local.photos.PhotoProvider"
+          android:authorities="${applicationId}.photos"
+          android:exported="false"
+          android:grantUriPermissions="true"/>
+```
+
+Only a private provider can set `android:grantUriPermissions="true"`.
+To let the recipient read one file, attach its content URI to the intent
+and set [`FLAG_GRANT_READ_URI_PERMISSION`](https://developer.android.com/training/secure-file-sharing/share-file).
 
 A `<uses-library>` names a library that some devices have, such as
 `androidx.window.extensions` on foldables. Copy it with its `android:required`.
