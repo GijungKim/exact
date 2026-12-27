@@ -141,7 +141,10 @@ impl<const DATA: bool, const EDITS: bool, const ROUTES: bool, const SELECT: u32>
             node,
             generation: self.slot_generation(row.id)?,
             source: carried_str(row, PropId::Src).unwrap_or_default(),
-            paused: !matches!(props.get(PropId::Paused as u16), Some(Column::Bool(false))),
+            paused: match props.get(PropId::Paused as u16) {
+                Some(Column::Bool(paused)) => *paused,
+                _ => !carried_bool(row, PropId::Autoplay),
+            },
         })
     }
 
@@ -229,6 +232,7 @@ impl<const DATA: bool, const EDITS: bool, const ROUTES: bool, const SELECT: u32>
                 if self.track(node_num, row).as_ref() != Some(old)
                     || audio_volume(row) != previous.audio_volume.get(&node_num).copied()
                     || audio_rate(row) != previous.audio_rate.get(&node_num).copied()
+                    || video_part(row) != previous.video_parts.get(&node_num).copied()
                 {
                     return true;
                 }
@@ -1005,6 +1009,9 @@ impl<const DATA: bool, const EDITS: bool, const ROUTES: bool, const SELECT: u32>
                 if let Some(track) = self.track(node_num, row) {
                     if meta.semantic_tag.as_deref() != Some("audio") {
                         meta.image_source = Some(track.source.clone());
+                    }
+                    if let Some(part) = video_part(row) {
+                        companion.video_parts.insert(node_num, part);
                     }
                     companion.audio.insert(node_num, track);
                     if let Some(rate) = audio_rate(row) {

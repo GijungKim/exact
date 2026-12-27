@@ -13,7 +13,7 @@ modules = []
 [dependencies]
 exact-core-link = { path = "../../../engine/core-link", features = ["frame-moves"] }
 exact-core-route = { path = "../../../engine/core-route" }
-exact-core-plan = { path = "../../../engine/core-plan" }
+exact-core-plan = { path = "../../../engine/core-plan", features = ["desktop-audio"] }
 exact-kernel-style = { path = "../../../kernel/style" }
 # The CLI adds `local-photos`, so the runner for text links no JPEG decoder.
 exact-linux-api = { path = "../../linux/api" }

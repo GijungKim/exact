@@ -141,7 +141,7 @@ pub enum Sample {
     Duration(i64),
 }
 
-const SECOND: i64 = 10_000_000;
+pub const SECOND: i64 = 10_000_000;
 
 #[derive(Default)]
 struct Seeks {
@@ -192,6 +192,10 @@ pub struct State {
     sent: Clock,
     seeks: Seeks,
     pub video: bool,
+    pub part: Option<display::VideoPart>,
+    pub joined: bool,
+    pub resting: bool,
+    pub boundaries: usize,
     validated: bool,
     volume: Option<f64>,
     rate: Option<f64>,
@@ -285,6 +289,10 @@ impl State {
             self.seeks = Seeks::default();
             self.picture = None;
             self.frames = 0;
+            self.part = None;
+            self.joined = false;
+            self.resting = false;
+            self.boundaries = 0;
             // The window keeps the last picture until the new decoder has one.
             self.clear_picture = false;
             self.stopped = None;
@@ -354,7 +362,10 @@ impl State {
             && self.load == load
             && !self.finished
             && !self.minimized
-            && self.track.as_ref().is_some_and(|t| t.paused == paused)
+            && self
+                .track
+                .as_ref()
+                .is_some_and(|t| (t.paused || self.resting) == paused)
             && self.seeks.started.is_none()
     }
 
@@ -414,14 +425,14 @@ impl State {
     pub fn session(&mut self, active: bool) -> Option<bool> {
         let track = self.track.as_ref()?;
         self.live = active || (self.live && track.paused && !self.finished);
-        self.live.then_some(track.paused)
+        self.live.then_some(track.paused || self.resting)
     }
 
     pub fn seek(&mut self, track: &AudioTrack, seconds: f64) {
         if self.track.as_ref() != Some(track)
             || self.finished
             || !seconds.is_finite()
-            || self.latest.duration == 0
+            || (self.latest.duration == 0 && self.part.is_none())
         {
             return;
         }
@@ -430,9 +441,26 @@ impl State {
             return;
         }
         let ticks = (seconds * SECOND as f64) as i64;
-        self.seeks
-            .targets
-            .push_back(ticks.clamp(0, self.latest.duration));
+        if self.part.is_some() {
+            self.seeks.targets.push_back(ticks);
+        } else {
+            self.seeks
+                .targets
+                .push_back(ticks.clamp(0, self.latest.duration));
+        }
+    }
+
+    pub fn part_seek(&mut self) -> Option<i64> {
+        self.seeks.targets.pop_front()
+    }
+
+    pub fn jump(&mut self, ticks: i64) {
+        self.seeks.epoch += 1;
+        self.frames = 0;
+        self.picture = None;
+        self.still = None;
+        self.latest.position = ticks / SECOND;
+        self.seeks.landed = true;
     }
 
     pub fn ready(&self) -> bool {
@@ -492,6 +520,7 @@ impl State {
             return self.finished && self.event.is_some();
         }
         self.event.is_some()
+            || self.boundaries != 0
             || self.sent.duration != self.latest.duration
             || self.seeks.started.is_none()
                 && self.seeks.targets.is_empty()
@@ -513,6 +542,10 @@ impl State {
             return Some(AudioEvent::DurationChange(
                 self.sent.duration as f64 / SECOND as f64,
             ));
+        }
+        if self.boundaries != 0 {
+            self.boundaries -= 1;
+            return Some(AudioEvent::Ended);
         }
         // A paused seek can finish on the same second without another position sample.
         self.seeks.landed = false;

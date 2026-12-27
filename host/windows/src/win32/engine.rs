@@ -366,9 +366,14 @@ pub(super) fn engine<C: crate::Sources>(
                             display::frame::Grid::new(display.host.size(), display.view.shown);
                         playback::Target::for_video(shown.filter(|v| v.node == node), grid)
                     };
-                    (room, target)
+                    playback::Video {
+                        room,
+                        target,
+                        part: companion.video_parts.get(&node).copied(),
+                    }
                 });
-                let timed = C::MEDIA_TIME || C::MEDIA_RATE;
+                let timed =
+                    C::MEDIA_TIME || C::MEDIA_RATE || video.is_some_and(|v| v.part.is_some());
                 let admission = targets.buttons.media().filter(|_| timed);
                 let pressed = display.host.pointer_pressed();
                 let idle = || {

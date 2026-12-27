@@ -366,6 +366,32 @@ pub struct AudioTrack {
     pub paused: bool,
 }
 
+/// Absolute times in the source. A missing bound follows that end of the file.
+#[cfg(feature = "desktop-audio")]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct VideoPart {
+    pub start: Option<f64>,
+    pub end: Option<f64>,
+    pub repeat: bool,
+    pub current: Option<f64>,
+}
+
+#[cfg(feature = "desktop-audio")]
+pub(super) fn video_part(row: &TextNode) -> Option<VideoPart> {
+    let set = row.properties.carried()?;
+    use PropId::{CurrentTime, EndTime, Loop, StartTime};
+    // A false loop can become true on the same load.
+    [StartTime, EndTime, Loop, CurrentTime]
+        .iter()
+        .any(|id| set.get(*id as u16).is_some())
+        .then(|| VideoPart {
+            start: crate::carried::number(set.as_ref(), StartTime),
+            end: crate::carried::number(set.as_ref(), EndTime),
+            repeat: carried_bool(row, Loop),
+            current: crate::carried::number(set.as_ref(), CurrentTime),
+        })
+}
+
 #[cfg(feature = "desktop-audio")]
 pub enum AudioEvent {
     Ended,
@@ -391,6 +417,8 @@ pub struct TerminalCompanion {
     /// Requested speed for elements with an explicit playbackRate.
     #[cfg(feature = "desktop-audio")]
     pub audio_rate: BTreeMap<u32, f64>,
+    #[cfg(feature = "desktop-audio")]
+    pub video_parts: BTreeMap<u32, VideoPart>,
     pub insets: BTreeMap<u32, [f32; 4]>,
     pub scopes: BTreeMap<u32, exact_core_plan::paint::ColourScope>,
 }

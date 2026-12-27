@@ -44,7 +44,8 @@ pub(super) fn attach(
         move |_, _| {
             let mut state = mailbox.lock().unwrap();
             let paused = state.arrived(load);
-            if state.target != Target::Hidden && (paused || state.wants_frame(load)) {
+            if state.joined || state.target != Target::Hidden && (paused || state.wants_frame(load))
+            {
                 drop(state);
                 if let Some(tx) = signal.upgrade() {
                     let _ = tx.try_send(());

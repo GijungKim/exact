@@ -815,7 +815,8 @@ The web also accepts `poster`, `preload`, `crossorigin`, `controlslist`,
 accept `disablepictureinpicture`, and Android also accepts `poster`.
 
 `startTime` and `endTime` play one part of a video on the web and in a
-standalone iOS or Mac app. Android, Linux and Windows refuse both settings.
+standalone iOS, Mac or [Windows app](../docs/site/pages/platforms/windows.md#play-part-of-a-video).
+Android and Linux refuse both settings.
 A character can keep all its moves in one file and go from one to the next.
 
 ```contract
@@ -850,6 +851,8 @@ Use finite times with `0 <= startTime < endTime`. The web reports
 `invalid-value` for a negative start or an end at or before the start.
 iOS and macOS keep the last valid selection (initially the whole file)
 without sending an error. They treat a nonfinite time as an omitted bound.
+Windows clips the end to the length of the file and plays the whole file
+if the start is negative or the resulting part is empty.
 
 - While the video plays, a new part starts when the current one ends. A
   part that starts where the last one ended goes on without a cut.

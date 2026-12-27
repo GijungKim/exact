@@ -9,6 +9,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 const MIB: usize = 1 << 20;
+const VIDEO_LIMIT: usize = 64 * MIB;
 
 /// Encoded pictures by source, and compiled drawings by symbol name or by node.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -20,6 +21,8 @@ pub struct Art {
     pub documents: BTreeMap<u32, Vec<u8>>,
     /// The declared font files by source.
     pub fonts: BTreeMap<String, Vec<u8>>,
+    /// The one video the app names, read only at build time.
+    pub video: Vec<u8>,
 }
 
 /// The length of each part, in the order that the bytes follow the plan.
@@ -32,6 +35,8 @@ pub(crate) struct Index {
     documents: Vec<(u32, usize)>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     fonts: Vec<(String, usize)>,
+    #[serde(default)]
+    video: usize,
 }
 
 fn lengths<K: Clone>(parts: &BTreeMap<K, Vec<u8>>) -> Vec<(K, usize)> {
@@ -48,6 +53,17 @@ fn split<K: Ord>(index: Vec<(K, usize)>, body: &mut &[u8]) -> Option<BTreeMap<K,
 }
 
 impl Art {
+    pub(crate) fn check_video(&self, runner: crate::Runner) -> Result<(), String> {
+        let valid = match runner {
+            crate::Runner::Video => (1..=VIDEO_LIMIT).contains(&self.video.len()),
+            _ => self.video.is_empty(),
+        };
+        if !valid {
+            return Err("The packaged video does not match the plan. Build the app again.".into());
+        }
+        Ok(())
+    }
+
     pub(crate) fn index(&self) -> Index {
         Index {
             pictures: lengths(&self.pictures),
@@ -55,6 +71,7 @@ impl Art {
             vectors: lengths(&self.vectors),
             documents: lengths(&self.documents),
             fonts: lengths(&self.fonts),
+            video: self.video.len(),
         }
     }
 
@@ -64,6 +81,7 @@ impl Art {
         for bytes in pictures.chain(drawings).chain(self.fonts.values()) {
             out.extend_from_slice(bytes);
         }
+        out.extend_from_slice(&self.video);
     }
 
     pub(crate) fn read(index: Index, mut body: &[u8]) -> Option<Self> {
@@ -73,8 +91,10 @@ impl Art {
             vectors: split(index.vectors, &mut body)?,
             documents: split(index.documents, &mut body)?,
             fonts: split(index.fonts, &mut body)?,
+            video: (body.len() == index.video && index.video <= VIDEO_LIMIT)
+                .then(|| body.to_vec())?,
         };
-        body.is_empty().then_some(art)
+        Some(art)
     }
 
     /// Read every file and compile every drawing the plan names, or say what is wrong and where.
@@ -150,6 +170,12 @@ impl Art {
             }
             Err(message) => refusals.push(message.into()),
         }
+        if let Ok(Some(path)) = crate::video_source(plan) {
+            match video(root, path) {
+                Ok(bytes) => art.video = bytes,
+                Err(message) => refusals.push(format!("`{path}`: {message}").into()),
+            }
+        }
         for face in &plan.faces {
             let source = plan.str(face.source);
             if !art.fonts.contains_key(source) {
@@ -204,6 +230,22 @@ impl Art {
         self.pictures.insert(source.into(), bytes);
         Ok(())
     }
+}
+
+// Player keeps at most 64 MiB of media as a snapshot.
+fn video(root: &Path, path: &str) -> Result<Vec<u8>, String> {
+    let failed = |e| format!("cannot read this video: {e}");
+    let root = root.canonicalize().map_err(failed)?;
+    let file = root.join(path);
+    let real = file.canonicalize().map_err(failed)?;
+    if real != file || !real.starts_with(&root) {
+        return Err("Use the exact path of a video under assets/ without a link.".into());
+    }
+    let info = std::fs::metadata(&real).map_err(failed)?;
+    if !info.is_file() || !(1..=VIDEO_LIMIT as u64).contains(&info.len()) {
+        return Err("Use a nonempty MP4 of at most 64 MiB.".into());
+    }
+    std::fs::read(real).map_err(failed)
 }
 
 /// Resolve the path again when packing. A link can change after compilation.

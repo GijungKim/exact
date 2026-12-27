@@ -6,7 +6,7 @@ mod admit;
 mod art;
 mod package;
 
-pub use admit::{admit, scrolling, Refusal, Runner};
+pub use admit::{admit, scrolling, video_source, Refusal, Runner};
 pub use art::Art;
 pub use package::{decode, describe, encode, is_package, keeps, writes, App, Window, WindowKind};
 
