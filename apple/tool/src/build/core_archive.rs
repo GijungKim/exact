@@ -214,6 +214,7 @@ fn rustflags(plan: &CoreArchivePlan, linked: bool) -> Vec<&'static str> {
             (plan.uikit.hatches, "exact_hatches"),
             (plan.file_picker, "exact_file_input"),
             (plan.file_cancel, "exact_file_cancel"),
+            (plan.file_error, "exact_file_error"),
             (plan.slider_text, "exact_slider_text"),
             (plan.slider_neutral, "exact_slider_neutral"),
             (plan.select_push, "exact_select_push"),
@@ -317,6 +318,7 @@ pub(super) fn ios_dynamic_recipe(
         (true, "exact_file_input"),
         (true, "exact_mac_file_drops"),
         (true, "exact_file_cancel"),
+        (true, "exact_file_error"),
         (true, "exact_slider_neutral"),
         (true, "exact_select_push"),
         (true, "exact_slider_thumbless"),
@@ -536,6 +538,7 @@ pub struct CoreArchivePlan {
     pub interest: bool,
     pub file_picker: bool,
     pub file_cancel: bool,
+    pub file_error: bool,
     pub slider_text: bool,
     pub slider_neutral: bool,
     pub select_push: bool,
@@ -627,6 +630,7 @@ impl CoreArchivePlan {
         self.file_picker = hooks.file_picker;
         self.mac_file_drops = hooks.file_drops;
         self.file_cancel = hooks.file_cancel;
+        self.file_error = hooks.file_error;
         self.slider_text = hooks.slider_text;
         self.slider_neutral = hooks.slider_neutral;
         self.select_push = hooks.select_push;
