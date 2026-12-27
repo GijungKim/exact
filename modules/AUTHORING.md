@@ -465,6 +465,30 @@ Finish reading before `consume` returns or hold a `KeptWindowFrame` until
 the GPU or encoder finishes, even across a resize or stop. Each session
 can keep two frames. Releasing a kept frame frees its slot.
 
+### Encode the window on macOS
+
+The module starts with `FrameProbe()`. To encode, supply a thread-safe
+function `receive` that takes a `WindowEncoder.Sample`. In
+`macos/Provider.swift`, set the consumer before starting capture.
+
+```swift
+let encoder = try WindowEncoder(output: receive)
+consumer = encoder
+```
+
+`WindowEncoder` in `macos/Encoder.swift` throws at startup if hardware
+HEVC is unavailable. It fits each frame's `validRect` into 1920 × 1080
+with black bars and converts to NV12 before `consume` returns, leaving
+both `keep()` slots available to the app.
+
+Each sample carries the compressed `buffer`, capture `time` and codec
+configuration in `format`. To start a segment, call
+`encoder.requestKeyFrame()` and wait for a sample marked `isKeyFrame`.
+Return from `receive` promptly. With eight frames in flight, the encoder
+drops the next frame. Each sample reports encoder drops in `dropped`,
+separate from capture's `skipped`. After capture ends, call
+`try await encoder.stop()` to finish pending frames and release the buffers.
+
 ### Move the window and hold its shape
 
 A video app docks its window in a corner, expands it to read a page and

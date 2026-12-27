@@ -492,6 +492,19 @@ fn seeded_window_capture_keeps_only_the_newest_waiting_frame() {
 
 #[cfg(target_os = "macos")]
 #[test]
+fn window_capture_decodes_from_a_requested_keyframe_while_encoding_continues() {
+    let files = local::install::files("window-capture").unwrap();
+    let source = |name| &files.iter().find(|(path, _)| path == name).unwrap().1;
+    let frame = source("macos/Frame.swift");
+    let encoder = source("macos/Encoder.swift");
+    run_provider(
+        include_str!("../../../tests/WindowEncoderTest.swift"),
+        &format!("{frame}\n{encoder}"),
+    );
+}
+
+#[cfg(target_os = "macos")]
+#[test]
 fn seeded_a_moved_window_stays_in_reach_and_never_takes_the_focus() {
     run_installed(
         "desktop-window",
