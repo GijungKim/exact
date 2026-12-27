@@ -74,6 +74,7 @@ const APP_SURFACE_CLASS: &str = "dev.exact.shell.ExactAppSurface";
 const IBEX_NATIVE_CLASS: &str = "exact.android.IbexNative";
 const IBEX_NATIVE_EXPORT_PREFIX: &str = "Java_exact_android_IbexNative_";
 const IBEX_NATIVE_STANDALONE_EXPORT: &str = "Java_exact_android_IbexNative_createWithKeptAndIbc";
+const KEPT_SECRETS_EXPORT: &str = "Java_exact_android_KeptSecretsNative_install";
 const IBEX_NATIVE_IN_APP_EXPORT: &str = "Java_exact_android_IbexNative_createInAppWithIbc";
 const NATIVE_IN_APP_EXPORT: &str = "Java_exact_android_Native_createInApp";
 const DYNAMIC_PALETTE_NATIVE_CLASS: &str = "exact.android.DynamicPaletteNative";
@@ -436,6 +437,24 @@ pub(crate) fn with_rtl(manifest: &str) -> String {
         r#"<application android:supportsRtl="true""#,
         1,
     )
+}
+
+pub const SECRET_OWNER: &str = "exact:secrets needs an app identity, because Android keeps each secret under the app's package. Put `{ \"app\": { \"id\": \"com.example.app\", \"name\": \"Example\" } }` in app.json beside app.contract, with an id and a name of your own.";
+
+/// The default package would let a second app replace the first and its secrets.
+pub fn check_secret_owner(json: Option<&serde_json::Value>) -> Result<()> {
+    let id = json.and_then(|value| {
+        value
+            .pointer("/host/android/applicationId")
+            .or_else(|| value.pointer("/app/id"))
+            .or_else(|| value.get("id"))
+            .and_then(serde_json::Value::as_str)
+    });
+    if id.is_some_and(|id| !id.trim().is_empty()) {
+        Ok(())
+    } else {
+        Err(SECRET_OWNER.into())
+    }
 }
 
 pub(crate) fn hybrid_package(value: &serde_json::Value) -> Result<String> {
@@ -1134,8 +1153,21 @@ pub(crate) fn verify_hybrid_with(
             let Some(ibc) = ibc_bytes else {
                 bail!("plan declares app sources but {HYBRID_IBC} is missing");
             };
-            exact_js_ibex::IbexAppCarrier::verify_sending(plan, ibc, &[])
+            let keeps = !exact_js_ibex::secret_grants(ibc)
+                .map_err(|e| format!("{HYBRID_IBC} grants: {e}"))?
+                .is_empty();
+            let verify = if keeps {
+                exact_js_ibex::IbexAppCarrier::verify_sending_and_keeping
+            } else {
+                exact_js_ibex::IbexAppCarrier::verify_sending
+            };
+            verify(plan, ibc, &[])
                 .map_err(|e| format!("{HYBRID_IBC} export parity failed: {e}"))?;
+            // Only an app whose bytecode keeps a secret links the Keystore store (P9).
+            reject_if!(keeps != android_exports.contains(KEPT_SECRETS_EXPORT) =>
+                "{HYBRID_IBC} {} secrets but {HYBRID_LIB} {} JNI export {KEPT_SECRETS_EXPORT}",
+                if keeps { "keeps" } else { "keeps no" },
+                if keeps { "is missing" } else { "has" });
             reject_if!(!has_ibex_native_class =>
                 "{HYBRID_IBC} is present but DEX is missing {IBEX_NATIVE_CLASS}");
             reject_if!(!android_exports.contains(IBEX_NATIVE_STANDALONE_EXPORT) =>
@@ -1148,14 +1180,24 @@ pub(crate) fn verify_hybrid_with(
                 "{HYBRID_IBC} present on plan with no app sources (violates P9)");
             reject_if!(has_ibex_native_class =>
                 "non-ibc APK DEX leaked {IBEX_NATIVE_CLASS} (violates P9)");
-            if let Some(leaked) = android_exports
-                .iter()
-                .find(|sym| !options.all_features && sym.starts_with(IBEX_NATIVE_EXPORT_PREFIX))
-            {
+            if let Some(leaked) = android_exports.iter().find(|&&sym| {
+                sym == KEPT_SECRETS_EXPORT
+                    || (!options.all_features && sym.starts_with(IBEX_NATIVE_EXPORT_PREFIX))
+            }) {
                 bail!("non-ibc APK {HYBRID_LIB} leaked JNI export {leaked} (violates P9)");
             }
         }
     }
+
+    for class in [
+        "exact.android.KeptSecretsNative",
+        "exact.android.KeptSecretsCipher",
+    ] {
+        reject_if!(dex_classes.contains(class) != android_exports.contains(KEPT_SECRETS_EXPORT) =>
+            "DEX class {class} must ship exactly with JNI export {KEPT_SECRETS_EXPORT}");
+    }
+    reject_if!(dex_classes.contains("exact.android.KeptSecretsStubKt") =>
+        "DEX leaked the compile-only KeptSecretsStubKt class");
 
     // The host treats absence as proof that no requests can start early.
     let rows = exact_plan::launch_set::LaunchSet::<String>::derive(&decoded_plan)

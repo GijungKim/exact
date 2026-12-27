@@ -203,6 +203,60 @@ export function words(): string { return hello() }
     }
 }
 
+/// Android keeps each secret under the app's package, so `exact check android` needs an app
+/// identity, and it refuses a presence policy, which the Keystore store does not apply yet.
+#[test]
+fn android_checks_an_app_that_keeps_secrets() {
+    let tmp = tempfile::tempdir().unwrap();
+    let write = |path: &str, text: &str| fs::write(tmp.path().join(path), text).unwrap();
+    write(
+        "app.contract",
+        "component App:\n  resource answer = probe() as shape string else empty()\n  view:\n    text answer\n",
+    );
+    let source = |grants: &str| {
+        format!(
+            "import {{ read }} from \"exact:secrets\"\nexport const grants = \"{grants}\"\nexport async function probe(): Promise<string> {{ return (await read(\"totp.entries\")) ?? \"\" }}\n"
+        )
+    };
+    let check = || exact_cli::run(&["check".into(), "android".into()], tmp.path());
+    write("app.ts", &source("secret.keep totp.entries"));
+    for manifest in [
+        None,
+        Some(r#"{"id":""}"#),
+        Some(r#"{"app":{"id":"  ","name":"Kept"}}"#),
+    ] {
+        if let Some(json) = manifest {
+            write("app.json", json);
+        }
+        let refused = check();
+        assert_ne!(refused.verdict, Verdict::Pass, "{:?}", refused.findings);
+        assert!(
+            refused
+                .findings
+                .iter()
+                .any(|f| f.message.contains("app identity")),
+            "{:?}",
+            refused.findings
+        );
+    }
+    write(
+        "app.json",
+        r#"{"app":{"id":"dev.exact.kept","name":"Kept"}}"#,
+    );
+    let passed = check();
+    assert_eq!(passed.verdict, Verdict::Pass, "{:?}", passed.findings);
+    write("app.ts", &source("secret.keep totp.entries user-presence"));
+    let policy = check();
+    assert!(
+        policy
+            .findings
+            .iter()
+            .any(|f| f.message.contains("user-presence")),
+        "{:?}",
+        policy.findings
+    );
+}
+
 /// The TypeScript build keeps the `secret.keep` lines for a hostless test, and the store
 /// starts empty for each test (LLP 1172.009.000 D6).
 #[cfg(unix)]
