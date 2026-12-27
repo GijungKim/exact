@@ -23,6 +23,8 @@ internal class CanvasHitResult(
     var pressableBoxX = 0f
     var pressableBoxY = 0f
     var scrollId = 0
+    /** The innermost element at the point, also when it is disabled. */
+    var topId = 0
     val scrollables = ArrayList<Int>(4)
     val gestures = ArrayList<Int>(4)
     var fieldId: Int = 0
@@ -65,6 +67,7 @@ internal class CanvasHitResult(
     // The hit unwinds from child to parent. An outer policy cannot revoke an inner pan.
     fun include(node: SceneNode) {
         if (HOVER_LOOK) over?.add(node.id)
+        if (SWIPE_ROWS && topId == 0) topId = node.id
         if (TOGGLES) meet(node)
         if (KEY_SURFACES) meetKeys(node)
         if (CONTEXT_MENUS && contextId == 0 && node.asksContext) contextId = node.id
@@ -98,6 +101,11 @@ internal class CanvasHitResult(
     }
 
     fun owns(node: SceneNode?) = node != null && candidates.any { it.id == node.id && it.live(node) }
+
+    /** Leave the drag to the scrollers around this one. */
+    fun pass(id: Int) {
+        for (candidate in candidates) if (candidate.id == id) candidate.axes = 0
+    }
 
     fun live(scene: SceneState, id: Int, root: Int, captured: Boolean = false): Boolean {
         val node = scene.nodes[id] ?: return false
@@ -278,13 +286,14 @@ private fun hitTestNode(
     val outside = outsideColumn || !inBounds && !allowOverflow &&
         (effH <= 0f || node.isScrollable || node.clipEnabled || node.id !in scene.gestureAncestors)
     if (outside && !onFieldPath) return false
-    if (INLINE_CONTROLS && inside && out.pressInline(scene, node, sx, sy, nx, ny)) return true
+    val cutByCorner = ROUNDED_CLIPS && scene.outsideRoundedClip(node, nx, ny, effH)
+    if (INLINE_CONTROLS && inside && !cutByCorner && out.pressInline(scene, node, sx, sy, nx, ny)) return true
     val childX = if (node.isScrollable) nx + node.scrollX else nx
     val scrollY = if (node.isScrollable) scene.shownScrollY(node) else 0f
     val childY = ny + scrollY
     val childSx = if (node.isScrollable) sx - node.scrollX else sx
     val childSy = sy - scrollY
-    val clipped = outside || ROUNDED_CLIPS && scene.outsideRoundedClip(node, nx, ny, effH) ||
+    val clipped = outside || cutByCorner ||
         node.kind == KIND_SVG || !node.isScrollable && node.clipEnabled &&
         (nx < node.clipX || ny < node.clipY || nx > node.clipX + node.shownClipW || ny > node.clipY + node.shownClipH)
     for (i in node.children.size - 1 downTo 0) {
@@ -353,8 +362,11 @@ private fun hitTestNode(
         out.include(node)
         return true
     }
-    if (INLINE_ATOMS && !hovers && out.pressAtom(node, sx, sy, nx, ny)) return true
-    if (TEXT_SELECTION && node.isSelectable) {
+    if (INLINE_ATOMS && !hovers && out.pressAtom(node, sx, sy, nx, ny)) {
+        if (TEXT_SELECTION && scene.selectable(node)) out.textId = node.id
+        return true
+    }
+    if (TEXT_SELECTION && scene.selectable(node)) {
         out.textId = node.id
         out.hitAny = true
         out.include(node)

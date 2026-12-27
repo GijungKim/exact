@@ -3,6 +3,8 @@ use exact_core_plan::WINDOWS;
 use exact_scene::Snapshot;
 #[cfg(exact_native)]
 use exact_scene::{NativeDecision, Observed};
+#[cfg(all(exact_native, exact_access_focus))]
+mod access_focus;
 mod delivery;
 pub(crate) mod fields;
 #[cfg(any(all(exact_native, exact_android_frames), feature = "document-reader"))]
@@ -39,7 +41,8 @@ pub(super) fn field_kind(action: &FieldAction) -> EventKind {
         Dialog(input) if input.command.is_none() => EventKind::Cancel,
         Dialog(_) => EventKind::Press,
         Control(ControlEdit::Adjust { commit: false, .. }) => EventKind::Input,
-        Files(wire) if wire.is_empty() => EventKind::Error,
+        Files(None) => EventKind::Cancel,
+        Files(Some(wire)) if wire.is_empty() => EventKind::Error,
         Change(_) | Control(_) | Choose(_) | Files(_) => EventKind::Change,
         Blur(_) => EventKind::Blur,
         Submit => EventKind::Submit,
@@ -361,7 +364,7 @@ impl<const DATA: bool, const EDITS: bool, const ROUTES: bool, const SELECT: u32>
         reached: bool,
     ) -> Option<SlotId> {
         use exact_scene::NativeEvent as E;
-        // Finishing a drag, hover or scroll needs the original mount, even under a modal.
+        // A drag, hover, scroll or composition ends on its original mount even under a modal.
         let finish = match kind {
             E::DragEnd | E::LocalLeave | E::HoverLeave | E::ScrollDragEnd | E::ScrollSnapChange => {
                 native_kind(kind)
@@ -373,6 +376,8 @@ impl<const DATA: bool, const EDITS: bool, const ROUTES: bool, const SELECT: u32>
             }
             #[cfg(any(not(exact_core_product), exact_video_picture))]
             E::PictureEnter | E::PictureLeave | E::PictureError => native_kind(kind),
+            // A disabled search still owes the end even though its native header covers it.
+            E::CompositionEnd if self.ends_composition(target, kind) => native_kind(kind),
             _ => None,
         };
         let id = self.displayed(target, |scene, t| {
@@ -431,13 +436,20 @@ impl<const DATA: bool, const EDITS: bool, const ROUTES: bool, const SELECT: u32>
             ) || cfg!(exact_selection_events)
                 && matches!(kind, E::SelectionChange | E::RangeReplacement);
             let chrome = kind == E::Activate
+                // A native tab opens the menu and takes the drop of the button that it covers.
+                || matches!(
+                    kind,
+                    E::Contextmenu
+                        | E::LocalEnter
+                        | E::LocalOver
+                        | E::LocalDrop
+                        | E::LocalDropPreviewed
+                )
                 || kind == E::Navigate && scene.row::<exact_scene::Href>(t.node).is_some()
                 || field_event && node.kind == Kind::Field as u32;
             // A view reports on its own, so another page over it does not stop the report.
             // A search can also close after its field was disabled.
-            (node.flags & exact_scene::flag::DISABLED == 0
-                || kind == E::Toggle
-                || self.ends_composition(*t, kind))
+            (node.flags & exact_scene::flag::DISABLED == 0 || kind == E::Toggle)
                 && (!scene.inert(t.node)
                     || chrome && scene.accepts_target(t)
                     || matches!(kind, E::Load | E::Message)
@@ -1088,6 +1100,8 @@ impl<const DATA: bool, const EDITS: bool, const ROUTES: bool, const SELECT: u32>
             NativeEvent::ScrollDragEnd => {
                 self.dispatch_scroll_drag_end(target, request, value, writes)
             }
+            #[cfg(exact_access_focus)]
+            NativeEvent::AccessibilityFocus => self.move_access_focus(target, value, writes),
             #[cfg(exact_snap_changes)]
             NativeEvent::ScrollSnapChange => {
                 self.dispatch_snap_change(target, request, value, writes)
