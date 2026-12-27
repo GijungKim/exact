@@ -610,6 +610,7 @@ for option in \
     "$has_drag_timelines:android_drag_timelines" \
     "$has_layout_motion:layout_motion" \
     "$has_open_url:android_open_url" \
+    "$has_delivery:android_delivery" \
     "$has_orientationlock:orientationlock" \
     "$has_share:android_share" \
     "$has_shared_elements:shared_elements" \
@@ -724,6 +725,7 @@ for option in \
     "$has_clipboard:clipboard:Java_exact_android_ClipboardNative_*;" \
     "$has_clipboard_html:html:Java_exact_modules_exact_1clipboard_ExactClipboardSanitizer_sanitizeHtml; Java_exact_modules_exact_1clipboard_ExactClipboardSanitizer_plainText;" \
     "$has_root_settings:settings:Java_exact_android_SettingsNative_createApp;" \
+    "$has_delivery:delivery:Java_exact_android_ExactDelivery_bindRelease;" \
     "$has_orientationlock:orientation:Java_exact_android_orientation_OrientationNative_observe;" \
     "$has_wakelock:wake:Java_exact_android_power_WakeNative_takeDelta;" \
     "$has_event_streams:streams:Java_exact_android_StreamNative_*;" \
