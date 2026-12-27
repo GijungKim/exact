@@ -176,6 +176,7 @@ pub(super) struct Frame {
     pub parts: HashMap<u32, exact_core_engine::ReorderPart>,
     /// The nodes in closed disclosures, each with the button that opens it.
     pub folded: HashMap<u32, u32>,
+    pub details: details::Details,
     pub blur: Option<crate::host::Editor>,
     pub aim: Vec<(u32, crate::host::Aimed)>,
 }
@@ -262,6 +263,8 @@ pub(super) fn drive<const MOTION: bool, B: Backend>(
     let mut images = images.into();
     #[cfg(feature = "reader")]
     let installed = reader::Documents::installed(host.surface().engine.plan(), &mut images.inputs);
+    #[cfg_attr(not(feature = "signed-live"), allow(unused_mut))]
+    let mut detailed = exact_core_plan::access_details(host.surface().engine.plan());
     let symbols = vector::symbols(&images.inputs)?;
     let mut cache = raster::Cache::new(images, input);
     let clock = move || origin.elapsed().as_secs_f64() * 1000.;
@@ -428,6 +431,7 @@ pub(super) fn drive<const MOTION: bool, B: Backend>(
             if step != Step::None {
                 changed = true;
                 if step == Step::Replace {
+                    detailed = exact_core_plan::access_details(host.surface().engine.plan());
                     shown = None;
                     previous = None;
                     live = LiveRegions::default();
@@ -596,6 +600,11 @@ pub(super) fn drive<const MOTION: bool, B: Backend>(
                 )?;
                 #[cfg(feature = "commands")]
                 let controls = pickers.stage(controls, active);
+                let mut controls = controls;
+                let details = match detailed {
+                    true => details::read(&surface, &mut controls),
+                    false => Default::default(),
+                };
                 #[cfg(feature = "transfers")]
                 transfers.remember_lifts(&controls);
                 if MOTION {
@@ -641,6 +650,7 @@ pub(super) fn drive<const MOTION: bool, B: Backend>(
                     drawn: Vec::new(),
                     parts,
                     folded: disclosure::folded(scene),
+                    details,
                     url: surface.engine.url(),
                     visits: [visits.page, active],
                     title: if read_only {
