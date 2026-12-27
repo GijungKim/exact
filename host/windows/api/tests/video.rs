@@ -1,4 +1,5 @@
 //! The CLI and the installed program agree on the movie inside app.exact.
+#![cfg(feature = "video")]
 use exact_windows_api::{admit, decode, encode, App, Art};
 
 const MOVIE: &[u8] = include_bytes!("../../tests/player/lines.mp4");
@@ -45,4 +46,25 @@ fn seeded_a_clip_needs_one_packaged_mp4_and_its_own_picture_provider() {
     ] {
         assert!(admit(&page(leaf), &App::default()).is_err(), "{leaf}");
     }
+}
+
+#[test]
+fn seeded_audio_after_video_names_the_audio() {
+    let plan = page("video \"assets/a.mp4\"\n      audio \"assets/b.mp4\"");
+    let errors = admit(&plan, &App::default()).unwrap_err();
+    assert!(errors[0].message.contains("`audio`"), "{errors:?}");
+}
+
+#[test]
+fn seeded_invalid_video_does_not_hide_an_unsupported_handler() {
+    let plan = page("video \"assets/a.wav\" ended=next");
+    let errors = admit(&plan, &App::default()).unwrap_err();
+    assert!(
+        errors.iter().any(|e| e.message.contains("MP4")),
+        "{errors:?}"
+    );
+    assert!(
+        errors.iter().any(|e| e.message.contains("Ended")),
+        "{errors:?}"
+    );
 }

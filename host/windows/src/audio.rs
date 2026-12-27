@@ -316,7 +316,7 @@ impl State {
         self.target = target;
         self.still = None;
         // The decoder has no other frame for a finished clip.
-        if !self.finished {
+        if !self.finished && !self.resting {
             self.picture = None;
         }
         true
@@ -454,13 +454,21 @@ impl State {
         self.seeks.targets.pop_front()
     }
 
-    pub fn jump(&mut self, ticks: i64) {
+    pub fn attached(&mut self, load: u64) {
+        if self.load == load {
+            self.settled = false;
+            self.seeks.started = None;
+        }
+    }
+
+    pub fn jump(&mut self, ticks: i64, stop: bool) {
         self.seeks.epoch += 1;
         self.frames = 0;
         self.picture = None;
         self.still = None;
         self.latest.position = ticks / SECOND;
-        self.seeks.landed = true;
+        self.seeks.landed = !stop;
+        self.resting = stop;
     }
 
     pub fn ready(&self) -> bool {
@@ -522,7 +530,8 @@ impl State {
         self.event.is_some()
             || self.boundaries != 0
             || self.sent.duration != self.latest.duration
-            || self.seeks.started.is_none()
+            || !self.resting
+                && self.seeks.started.is_none()
                 && self.seeks.targets.is_empty()
                 && (self.seeks.landed || self.sent.position != self.latest.position)
     }
@@ -556,6 +565,11 @@ impl State {
     /// The clip has ended or failed. Returns whether the worker has to finish it.
     pub fn stop(&mut self, load: u64, event: AudioEvent) -> bool {
         if self.load != load || self.finished {
+            return false;
+        }
+        // Bounds can arrive after MediaOpened. The timeline owns the end
+        // from then on, even if the file ends at the same time.
+        if self.part.is_some() && matches!(event, AudioEvent::Ended) {
             return false;
         }
         self.stopped = Some(event);

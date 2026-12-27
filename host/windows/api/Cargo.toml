@@ -8,13 +8,14 @@ publish = false
 
 [features]
 surfaces = []
+video = ["exact-core-plan/desktop-audio"]
 # Accept an app's native modules. The ready-made programs run none (LLP 1271.008).
 modules = []
 
 [dependencies]
 exact-core-link = { path = "../../../engine/core-link", features = ["frame-moves"] }
 exact-core-route = { path = "../../../engine/core-route" }
-exact-core-plan = { path = "../../../engine/core-plan", features = ["desktop-audio"] }
+exact-core-plan = { path = "../../../engine/core-plan" }
 exact-kernel-style = { path = "../../../kernel/style" }
 # The CLI adds `local-photos`, so the runner for text links no JPEG decoder.
 exact-linux-api = { path = "../../linux/api" }

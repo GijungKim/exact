@@ -9,6 +9,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 const MIB: usize = 1 << 20;
+#[cfg(feature = "video")]
 const VIDEO_LIMIT: usize = 64 * MIB;
 
 /// Encoded pictures by source, and compiled drawings by symbol name or by node.
@@ -21,6 +22,7 @@ pub struct Art {
     pub documents: BTreeMap<u32, Vec<u8>>,
     /// The declared font files by source.
     pub fonts: BTreeMap<String, Vec<u8>>,
+    #[cfg(feature = "video")]
     /// The one video the app names, read only at build time.
     pub video: Vec<u8>,
 }
@@ -35,8 +37,14 @@ pub(crate) struct Index {
     documents: Vec<(u32, usize)>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     fonts: Vec<(String, usize)>,
-    #[serde(default)]
+    #[cfg(feature = "video")]
+    #[serde(default, skip_serializing_if = "empty")]
     video: usize,
+}
+
+#[cfg(feature = "video")]
+fn empty(length: &usize) -> bool {
+    *length == 0
 }
 
 fn lengths<K: Clone>(parts: &BTreeMap<K, Vec<u8>>) -> Vec<(K, usize)> {
@@ -53,6 +61,7 @@ fn split<K: Ord>(index: Vec<(K, usize)>, body: &mut &[u8]) -> Option<BTreeMap<K,
 }
 
 impl Art {
+    #[cfg(feature = "video")]
     pub(crate) fn check_video(&self, runner: crate::Runner) -> Result<(), String> {
         let valid = match runner {
             crate::Runner::Video => (1..=VIDEO_LIMIT).contains(&self.video.len()),
@@ -71,6 +80,7 @@ impl Art {
             vectors: lengths(&self.vectors),
             documents: lengths(&self.documents),
             fonts: lengths(&self.fonts),
+            #[cfg(feature = "video")]
             video: self.video.len(),
         }
     }
@@ -81,6 +91,7 @@ impl Art {
         for bytes in pictures.chain(drawings).chain(self.fonts.values()) {
             out.extend_from_slice(bytes);
         }
+        #[cfg(feature = "video")]
         out.extend_from_slice(&self.video);
     }
 
@@ -91,9 +102,14 @@ impl Art {
             vectors: split(index.vectors, &mut body)?,
             documents: split(index.documents, &mut body)?,
             fonts: split(index.fonts, &mut body)?,
+            #[cfg(feature = "video")]
             video: (body.len() == index.video && index.video <= VIDEO_LIMIT)
                 .then(|| body.to_vec())?,
         };
+        #[cfg(not(feature = "video"))]
+        if !body.is_empty() {
+            return None;
+        }
         Some(art)
     }
 
@@ -170,6 +186,7 @@ impl Art {
             }
             Err(message) => refusals.push(message.into()),
         }
+        #[cfg(feature = "video")]
         if let Ok(Some(path)) = crate::video_source(plan) {
             match video(root, path) {
                 Ok(bytes) => art.video = bytes,
@@ -232,6 +249,7 @@ impl Art {
     }
 }
 
+#[cfg(feature = "video")]
 // Player keeps at most 64 MiB of media as a snapshot.
 fn video(root: &Path, path: &str) -> Result<Vec<u8>, String> {
     let failed = |e| format!("cannot read this video: {e}");

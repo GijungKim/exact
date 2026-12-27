@@ -201,13 +201,13 @@ impl Parts {
                 self.clock.Pause()?;
                 let clock = Self::timeline(self.signal.clone(), at)?;
                 clock.SetClockRate(self.clock.ClockRate()?)?;
+                player.SetTimelineController(&clock)?;
                 let mut state = shared.lock().unwrap();
                 if state.load != load {
                     return Ok(());
                 }
-                state.jump(at);
+                state.jump(at, stop);
                 drop(state);
-                player.SetTimelineController(&clock)?;
                 self.clock = clock;
                 self.limit = 0;
             }

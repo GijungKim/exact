@@ -72,7 +72,7 @@ streams = ["web", "exact-windows/event-streams"]
 # Open the WebSocket sources among them (LLP 1016.000 D14).
 sockets = ["streams", "exact-windows/socket-streams"]
 # Play a bundled video on the window’s media worker (LLP 1042).
-video = ["sockets", "exact-windows/player"]
+video = ["sockets", "exact-windows-api/video", "exact-windows/player"]
 standard = ["exact-windows/artwork", "exact-windows/controls", "exact-windows/forms", "exact-windows/hints", "exact-windows/outside", "exact-windows/place", "exact-windows/pointers", "exact-windows/storage", "exact-windows/tray", "dep:exact-core-plan", "dep:exact-plan-observe", "dep:serde_json", "dep:sha2"]
 
 [dependencies]

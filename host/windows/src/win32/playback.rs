@@ -105,7 +105,15 @@ impl Playback {
                 let latest =
                     |state: &State| state.load == load && state.track.as_ref() == Some(&track);
                 let result = match &mut current {
-                    Some(active) => active.update(&shared, wake.as_ref()),
+                    Some(active) => (|| {
+                        if let Some(part) = part.filter(|_| active.parts.is_none()) {
+                            active.player.Pause()?;
+                            active.parts =
+                                Some(parts::Parts::attach(&active.player, part, opened.clone())?);
+                            shared.lock().unwrap().attached(load);
+                        }
+                        active.update(&shared, wake.as_ref())
+                    })(),
                     None if track.paused && part.is_none() => Ok(()),
                     None => runtime.clone().and_then(|_| {
                         let source = files
@@ -114,10 +122,6 @@ impl Playback {
                         let mut parts = None;
                         let (mailbox, signal) = (shared.clone(), opened.clone());
                         let stop = Arc::new(move |event| {
-                            // The timeline owns the exclusive end, even at the end of the file.
-                            if part.is_some() && matches!(event, AudioEvent::Ended) {
-                                return;
-                            }
                             if mailbox.lock().unwrap().stop(load, event) {
                                 if let Some(tx) = signal.upgrade() {
                                     let _ = tx.try_send(());
@@ -402,11 +406,12 @@ impl Player {
         if let Some(parts) = &mut self.parts {
             if validated && desired() == Some(settings) {
                 parts.update(&self.player, self.load, shared, paused, wake)?;
-                if parts.holding_last_frame() {
-                    return Ok(());
-                }
                 if let Some(reader) = &mut self.reader {
-                    reader.show(&self.player, self.load, shared, wake)?;
+                    if parts.holding_last_frame() {
+                        reader.hold(self.load, shared, wake)?;
+                    } else {
+                        reader.show(&self.player, self.load, shared, wake)?;
+                    }
                 }
             }
             return Ok(());

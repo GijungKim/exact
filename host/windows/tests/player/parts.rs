@@ -165,6 +165,7 @@ fn seeded_touching_parts_play_through_and_a_repeat_stays_inside_its_bounds() {
                         _ => {
                             assert_eq!(wraps, 2);
                             assert_eq!(frames.last(), Some(&104));
+                            assert!(playback.state.lock().unwrap().take_event(true).is_none());
                             break;
                         }
                     }
@@ -175,6 +176,60 @@ fn seeded_touching_parts_play_through_and_a_repeat_stays_inside_its_bounds() {
             if !again {
                 rx.recv_timeout(limit.saturating_duration_since(Instant::now()))
                     .expect("next frame or event");
+            }
+        }
+    });
+}
+
+#[test]
+#[ignore = "requires the H.264 decoder of Windows"]
+fn seeded_bounds_after_open_repeat_then_stop_without_a_trailing_tick() {
+    with_clip(|playback, track, rx| {
+        let deadline = Instant::now() + Duration::from_secs(12);
+        let mut part = None;
+        let mut pictures = playback.pictures();
+        let mut last = 0;
+        let mut wrapped = false;
+        loop {
+            let (event, _) = playback.update(
+                Some(&track),
+                Some(0.),
+                None,
+                Some(Video {
+                    room: (128, 32),
+                    target: Target::Painter,
+                    part,
+                }),
+                false,
+                None,
+                || true,
+            );
+            if let Some(frame) = pictures("clip").as_ref().map(number) {
+                if part.is_none() && frame >= 4 {
+                    part = Some(VideoPart {
+                        end: Some(1.),
+                        repeat: true,
+                        ..Default::default()
+                    });
+                }
+                assert!(frame < 30, "passed the new end at frame {frame}");
+                if last >= 25 && frame < 5 {
+                    wrapped = true;
+                    part.as_mut().unwrap().repeat = false;
+                }
+                last = frame;
+            }
+            match event {
+                Some(AudioEvent::Ended) => {
+                    assert!(wrapped);
+                    assert!(playback.state.lock().unwrap().take_event(true).is_none());
+                    break;
+                }
+                Some(AudioEvent::Error) => panic!("decoder failed"),
+                None => rx
+                    .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+                    .expect("frame or boundary"),
+                _ => (),
             }
         }
     });
