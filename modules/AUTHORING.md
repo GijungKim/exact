@@ -478,9 +478,10 @@ The texture follows the window after its size stays the same for 100 ms.
   `is_key_frame`. Return promptly from `receive`. With eight frames in flight
   the encoder drops the next frame. Each sample reports encoder drops in
   `dropped`, separate from capture's `skipped`. The worker calls `finish`
-  to drain accepted frames even if capture failed. If the drain fails
-  after the window closes, the stream ends with `failed`. A custom Rust
-  consumer returns `Result<()>` from both `consume` and `finish`.
+  to drain accepted frames even if capture failed. A custom Rust consumer
+  returns `Result<()>` from both `consume` and `finish`. An error from either
+  ends the stream with `failed`, even if the window closes at the same time.
+  The encoder reports an error if the drain takes longer than five seconds.
 
 Finish reading before `consume` returns or hold a `KeptWindowFrame` until
 the GPU or encoder finishes, even across a resize or stop. Each session

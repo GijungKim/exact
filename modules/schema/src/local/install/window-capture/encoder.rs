@@ -21,12 +21,15 @@ use windows::{
     },
 };
 
+#[path = "encoding.rs"]
+mod encoding;
+use encoding::{Frames, Worker, LIMIT};
+
 #[path = "nv12.rs"]
 mod nv12;
 
 const WIDTH: u32 = 1920;
 const HEIGHT: u32 = 1080;
-const LIMIT: usize = 8;
 
 pub struct Sample {
     pub data: Vec<u8>,
@@ -155,9 +158,8 @@ unsafe fn configure(
 struct Progress {
     requests: usize,
     waiting: VecDeque<(AgileReference<IUnknown>, bool)>,
-    pending: VecDeque<i64>,
+    frames: Frames,
     closing: bool,
-    dropped: u64,
 }
 
 impl Progress {
@@ -215,8 +217,7 @@ pub struct WindowEncoder {
     progress: Arc<Mutex<Progress>>,
     force: bool,
     last: Option<i64>,
-    worker: Option<thread::JoinHandle<Result<()>>>,
-    done: mpsc::Receiver<()>,
+    worker: Worker<Error>,
     hardware: Option<Hardware>,
     _foundation: Foundation,
 }
@@ -263,14 +264,16 @@ impl WindowEncoder {
             progress,
             force: false,
             last: None,
-            worker: Some(worker),
-            done,
+            worker: Worker {
+                handle: Some(worker),
+                done,
+            },
             hardware: Some(hardware),
             _foundation: foundation,
         };
         if ready.recv_timeout(Duration::from_secs(5)).is_err() {
             encoder.cancel();
-            encoder.join()?;
+            encoder.worker.join(E_FAIL.into())?;
             return Err(MF_E_HW_MFT_FAILED_START_STREAMING.into());
         }
         Ok(encoder)
@@ -281,7 +284,7 @@ impl WindowEncoder {
     }
 
     pub fn dropped(&self) -> u64 {
-        self.progress.lock().unwrap().dropped
+        self.progress.lock().unwrap().frames.dropped
     }
 
     pub fn stop(mut self) -> Result<u64> {
@@ -294,23 +297,14 @@ impl WindowEncoder {
                 }
             }
         }
-        if self.done.recv_timeout(Duration::from_secs(5)).is_err() {
-            self.cancel();
-        }
-        self.join()?;
+        // On timeout Drop cancels the transform and joins the worker.
+        self.worker.finish(Duration::from_secs(5), E_FAIL.into())?;
         unsafe {
             self.transform
                 .ProcessMessage(MFT_MESSAGE_NOTIFY_END_STREAMING, 0)?;
         }
         let state = self.progress.lock().unwrap();
-        Ok(state.dropped + state.pending.len() as u64)
-    }
-
-    fn join(&mut self) -> Result<()> {
-        if let Some(worker) = self.worker.take() {
-            worker.join().map_err(|_| Error::from(E_FAIL))??;
-        }
-        Ok(())
+        Ok(state.frames.dropped + state.frames.pending.len() as u64)
     }
 
     fn cancel(&mut self) {
@@ -321,9 +315,9 @@ impl WindowEncoder {
 
 impl Drop for WindowEncoder {
     fn drop(&mut self) {
-        if self.worker.is_some() {
+        if self.worker.handle.is_some() {
             self.cancel();
-            let _ = self.join();
+            let _ = self.worker.join(E_FAIL.into());
         }
     }
 }
@@ -336,24 +330,21 @@ impl WindowFrameConsumer for WindowEncoder {
     fn consume(&mut self, frame: WindowFrame<'_>) -> Result<()> {
         if self
             .worker
+            .handle
             .as_ref()
-            .is_some_and(|worker| worker.is_finished())
+            .is_none_or(|worker| worker.is_finished())
         {
-            self.join()?;
+            self.worker.join(E_FAIL.into())?;
             return Err(MF_E_SHUTDOWN.into());
         }
         let time = frame.capture_time.Duration;
-        {
-            let mut state = self.progress.lock().unwrap();
-            if self.last.is_some_and(|last| time <= last) || state.pending.len() >= LIMIT {
-                state.dropped += 1;
-                return Ok(());
-            }
+        if !self.progress.lock().unwrap().frames.admit(time, self.last) {
+            return Ok(());
         }
         unsafe {
             let sample = match self.allocator.AllocateSample() {
                 Err(e) if e.code() == MF_E_SAMPLEALLOCATOR_EMPTY => {
-                    self.progress.lock().unwrap().dropped += 1;
+                    self.progress.lock().unwrap().frames.dropped += 1;
                     return Ok(());
                 }
                 result => result?,
@@ -363,7 +354,7 @@ impl WindowFrameConsumer for WindowEncoder {
             sample.SetSampleDuration(10_000_000 / 60)?;
             let mut state = self.progress.lock().unwrap();
             state.submit(&self.transform, &sample, self.force)?;
-            state.pending.push_back(time);
+            state.frames.pending.push_back(time);
         }
         self.last = Some(time);
         self.force = false;
@@ -413,16 +404,12 @@ unsafe fn receive(
             }
             let data = std::slice::from_raw_parts(bytes, len as usize).to_vec();
             buffer.Unlock()?;
-            let dropped = {
-                let mut state = progress.lock().unwrap();
-                // Low-latency mode preserves order. Missing times are
-                // encoder drops, independent of the capture queue.
-                while *state.pending.front().ok_or(E_UNEXPECTED)? != time {
-                    state.pending.pop_front();
-                    state.dropped += 1;
-                }
-                state.dropped
-            };
+            let dropped = progress
+                .lock()
+                .unwrap()
+                .frames
+                .output(time)
+                .ok_or(E_UNEXPECTED)?;
             output(Sample {
                 data,
                 config: config.clone(),
@@ -431,7 +418,7 @@ unsafe fn receive(
                 dropped,
             });
             // The callback holds one of the eight in-flight frames until it returns.
-            progress.lock().unwrap().pending.pop_front();
+            progress.lock().unwrap().frames.pending.pop_front();
         } else if kind == METransformDrainComplete {
             return Ok(());
         }

@@ -1,4 +1,5 @@
 //! An app replaces FrameProbe with its own preview or encoder.
+use super::queue::Failure;
 use std::sync::Arc;
 use windows::{
     core::{Error, Interface, Result},
@@ -128,19 +129,25 @@ impl WindowFrame<'_> {
 #[derive(Default)]
 pub(super) struct Slots([Option<Arc<ID3D11Texture2D>>; 2]);
 
+impl From<Error> for Failure {
+    fn from(_: Error) -> Self {
+        Self::Capture
+    }
+}
+
 impl Slots {
     pub(super) fn lend(
         &mut self,
         frame: &Direct3D11CaptureFrame,
         consumer: &mut impl WindowFrameConsumer,
-    ) -> Result<()> {
+    ) -> std::result::Result<(), Failure> {
         let surface: IDirect3DDxgiInterfaceAccess = frame.Surface()?.cast()?;
         let size = frame.ContentSize()?;
         let mut desc = D3D11_TEXTURE2D_DESC::default();
         // SAFETY: the frame stays checked out until the consumer returns.
         let texture: ID3D11Texture2D = unsafe { surface.GetInterface()? };
         unsafe { texture.GetDesc(&mut desc) };
-        consumer.consume(WindowFrame {
+        let frame = WindowFrame {
             capture_time: frame.SystemRelativeTime()?,
             pixel_format: desc.Format,
             valid_rect: RECT {
@@ -150,6 +157,7 @@ impl Slots {
             },
             texture: &texture,
             slots: self,
-        })
+        };
+        consumer.consume(frame).map_err(|_| Failure::Consumer)
     }
 }

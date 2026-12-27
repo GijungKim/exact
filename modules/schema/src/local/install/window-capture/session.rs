@@ -232,7 +232,7 @@ fn capture(
             Ok(())
         }),
     )?;
-    let result: WinResult<()> = (|| {
+    let result: Result<(), queue::Failure> = (|| {
         if inbox.stopped() {
             return Ok(());
         }
@@ -282,15 +282,18 @@ fn capture(
         }
         Ok(())
     })();
-    if result.is_err() {
-        inbox.stop(interruption().unwrap_or("failed"));
-    }
-    let _ = pool.RemoveFrameArrived(frame_token);
-    let _ = item.RemoveClosed(close_token);
-    let _ = session.Close();
-    let _ = pool.Close();
-    // The inbox holds the capture error. Drain frames accepted before it.
-    consumer.finish()
+    queue::finish(
+        result,
+        interruption,
+        |reason| inbox.stop(reason),
+        || {
+            let _ = pool.RemoveFrameArrived(frame_token);
+            let _ = item.RemoveClosed(close_token);
+            let _ = session.Close();
+            let _ = pool.Close();
+            consumer.finish()
+        },
+    )
 }
 
 fn device() -> WinResult<(ID3D11Device, IDirect3DDevice)> {
