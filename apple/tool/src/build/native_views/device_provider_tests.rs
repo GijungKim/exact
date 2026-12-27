@@ -539,6 +539,46 @@ fn window_capture_decodes_from_a_requested_keyframe_while_encoding_continues() {
 
 #[cfg(target_os = "macos")]
 #[test]
+fn seeded_window_capture_survives_a_reset_without_an_output_callback() {
+    let (source, _) = include_str!("../../../tests/WindowEncoderTest.swift")
+        .split_once("@main")
+        .unwrap();
+    let encoder = window_encoder_source()
+        .replace("VTCompressionSessionEncodeFrame(", "acceptFrame(")
+        .replace("VTCompressionSessionCompleteFrames(", "failDrain(");
+    let reset = r#"
+func acceptFrame(
+  _ session: VTCompressionSession, imageBuffer: CVImageBuffer,
+  presentationTimeStamp: CMTime, duration: CMTime, frameProperties: CFDictionary?,
+  infoFlagsOut: UnsafeMutablePointer<VTEncodeInfoFlags>?, outputHandler: VTCompressionOutputHandler
+) -> OSStatus {
+  noErr
+}
+
+func failDrain(_ session: VTCompressionSession, untilPresentationTimeStamp: CMTime) -> OSStatus {
+  kVTInvalidSessionErr
+}
+
+@main struct Main {
+  static func main() async throws {
+    let encoder = try WindowEncoder { _ in fatalError("unexpected sample") }
+    weak var pool: CVPixelBufferPool?
+    pool = encoder.pool
+    Source(device: MTLCreateSystemDefaultDevice()!).send(0, to: encoder)
+    precondition(pool != nil && encoder.dropped == 0)
+    do {
+      try await encoder.stop()
+      fatalError("lost the drain error")
+    } catch let failure as WindowEncoder.Failure {
+      precondition(failure.status == kVTInvalidSessionErr && pool == nil)
+    }
+  }
+}"#;
+    run_provider(&format!("{source}{reset}"), &encoder);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
 fn window_capture_refuses_an_encoder_without_hardware_acceleration() {
     // Simulate a software encoder by querying a property the session sets to false.
     let encoder = window_encoder_source().replace(

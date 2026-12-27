@@ -20,11 +20,24 @@ final class WindowEncoder: WindowFrameConsumer {
   }
 
   private struct Progress {
+    // A reset can discard a pending callback. A semaphore would trap on release.
+    var inFlight = 0
     var force = false
     var dropped = 0
     var lastError: OSStatus?
 
+    mutating func begin(_ time: CMTime, after lastTime: CMTime) -> Bool? {
+      guard time.isNumeric, time > lastTime, inFlight < 8 else {
+        dropped += 1
+        return nil
+      }
+      inFlight += 1
+      defer { force = false }
+      return force
+    }
+
     mutating func drop(_ status: OSStatus, retryKeyFrame: Bool) {
+      inFlight -= 1
       dropped += 1
       if status != noErr { lastError = status }
       if retryKeyFrame { force = true }
@@ -50,17 +63,9 @@ final class WindowEncoder: WindowFrameConsumer {
     session.withLockUnchecked { current in
       guard let current else { return }
       let time = frame.captureTime
-      guard time.isNumeric, time > current.lastTime,
-        current.slots.wait(timeout: .now()) == .success
-      else {
-        progress.withLock { $0.dropped += 1 }
-        return
-      }
-      let force = progress.withLock {
-        let next = $0.force
-        $0.force = false
-        return next
-      }
+      let lastTime = current.lastTime
+      let force = progress.withLock { $0.begin(time, after: lastTime) }
+      guard let force else { return }
       do {
         let image = try autoreleasepool { try current.convert(frame) }
         let properties = force ? [kVTEncodeFrameOptionKey_ForceKeyFrame: true] as CFDictionary : nil
@@ -69,13 +74,11 @@ final class WindowEncoder: WindowFrameConsumer {
             current.encoder, imageBuffer: image, presentationTimeStamp: time, duration: .invalid,
             frameProperties: properties, infoFlagsOut: nil
           ) {
-            [progress, delivery, output = current.output, slots = current.slots]
-            status, flags, buffer in
+            [progress, delivery, output = current.output] status, flags, buffer in
             guard status == noErr, !flags.contains(.frameDropped), let buffer,
               let format = buffer.formatDescription
             else {
               progress.withLock { $0.drop(status, retryKeyFrame: force) }
-              slots.signal()
               return
             }
             // VideoToolbox can call back before EncodeFrame returns. Hand the sample to
@@ -84,12 +87,11 @@ final class WindowEncoder: WindowFrameConsumer {
               buffer: buffer, format: format, dropped: progress.withLock { $0.dropped })
             delivery.async {
               output(sample)
-              slots.signal()
+              progress.withLock { $0.inFlight -= 1 }
             }
           })
         current.lastTime = time
       } catch {
-        current.slots.signal()
         let status = (error as? Failure)?.status ?? kCVReturnError
         progress.withLock { $0.drop(status, retryKeyFrame: force) }
       }
@@ -120,7 +122,6 @@ final class WindowEncoder: WindowFrameConsumer {
     let context = CIContext(options: [.workingColorSpace: NSNull(), .cacheIntermediates: false])
     let pool: CVPixelBufferPool
     let output: @Sendable (Sample) -> Void
-    let slots = DispatchSemaphore(value: 8)
     var lastTime = CMTime.negativeInfinity
 
     init(output: @escaping @Sendable (Sample) -> Void) throws {
