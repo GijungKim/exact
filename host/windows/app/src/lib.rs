@@ -68,6 +68,8 @@ pub(crate) fn folder(app: &App) -> Result<PathBuf, String> {
 pub struct Standard {
     #[cfg(feature = "video")]
     video: Option<exact_windows::AudioFiles>,
+    #[cfg(feature = "surfaces")]
+    surface: Option<std::sync::Arc<std::fs::File>>,
     #[cfg(feature = "standard")]
     pub artwork: Option<std::sync::Arc<exact_windows::Artwork>>,
     /// The font files that the plan declares.
@@ -173,6 +175,11 @@ impl Calls for Standard {
 }
 
 impl Sources for Standard {
+    #[cfg(feature = "surfaces")]
+    fn surface_library(&self) -> Option<std::sync::Arc<std::fs::File>> {
+        self.surface.clone()
+    }
+
     const NAMES: &'static [&'static str] = &[];
     const DATA: bool = true;
 
@@ -288,6 +295,8 @@ pub fn check_linked(
                 };
                 std::sync::Arc::new([(key.to_owned(), file)].into())
             }),
+        #[cfg(feature = "surfaces")]
+        surface: None,
         #[cfg(feature = "standard")]
         artwork: match exact_windows::Artwork::needed(&plan) {
             true => Some(
