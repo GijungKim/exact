@@ -232,10 +232,13 @@ would bring the games' session with it.
 - The worker and the module load when the canvas first meets the screen. The worker presents to the
   canvas through an `OffscreenCanvas`, and asks for no frame while the canvas is off the screen or has
   no size, or while its page is hidden.
+- On a faster display the worker leaves out the updates that would take `Next` past 120 Hz. A frame for
+  an event, a resize or a wake does not wait, because it shows what a person just did.
 - `session_new` only allocates. `open` then mounts the surface, because the glue of wasm-bindgen takes
   the module's exports after it is instantiated, and `new` may call it.
 - The publisher runs no compiler, so the CLI hands it a function that runs Cargo, on a crate that it
-  writes under the app's `target`.
+  writes under the app's `target`. Cargo lists the sources of a build that passed. After one that failed,
+  `exact dev` watches the surfaces' crates and every local crate that they take.
 - A crate that uses wasm-bindgen gets that tool's glue beside the module. Another crate needs no tool.
 - An app that mounts no surface publishes the bytes that it had.
 
