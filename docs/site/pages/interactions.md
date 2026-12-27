@@ -75,7 +75,7 @@ component Search:
 - On the web, iOS, macOS and Android, a field with `opacity=0` still takes focus and typing, so it can receive the keyboard for something you draw yourself. On iOS and Android a tap passes through it, so call `focus("id")` from the element behind it.
 - `maxlength` limits what a person can type or paste into an `input` or `textarea`, in UTF-16 code units. A server may count bytes instead: [set a third of its limit, or count them](contract.md#send-a-mutation). The web, iOS, Android, macOS, Linux and [terminal apps](platforms/terminal.md) cut a paste to fit and never keep half an emoji. Text that an input method composes is cut when it is committed. An action can still assign a longer value. Windows takes a limit from 1 to 4,096 and refuses a whole edit that does not fit. A field with `type="email" multiple` has no limit on iOS, Android or macOS.
 - The web, iOS, macOS and Linux accept [commands to select or replace text](contract-grammar.md#focus-and-selection). A field can report `selectionchange` on the web, iOS and macOS. The `select` event is web only. For text that arrives later, such as a transcript, [replace the range it was asked for](contract-grammar.md#replace-a-range-later).
-- Set `user-select="text"` on a `text` to let readers select and copy words on iOS, macOS, Android and the web. The `text` can hold elements with a background or a press. [Android](platforms/android.md#known-limits) takes it on fewer texts. On macOS and the web you can also [open a menu on that paragraph](#a-menu-on-selectable-text).
+- Set `user-select="text"` on a `text` to let readers select and copy words on iOS, macOS, Android and the web. The `text` can hold elements with a background or a press. On Android, put it on a `column` to let readers drag between paragraphs. **Select all** takes the group and **Copy** puts a line break between paragraphs. Set `user-select="none"` on a text or box to skip it. A tap still opens a link. On Android, macOS and the web you can also [open a menu on that paragraph](#a-menu-on-selectable-text).
 
 ### Dismiss the keyboard with a drag
 
@@ -252,7 +252,7 @@ A canvas does not show text while a person composes it, as in Japanese or Chines
 
 ## Dialogs, menus and sheets
 
-A `dialog` opens with `command="show-modal"` on a button, or the `showModal("id")` action, and closes with `command="close"` or the `close("id")` action. Its `close` event calls an action, and `closedby="any"` lets a click outside or Escape close it. Every host draws a dialog.
+A `dialog` opens with `command="show-modal"` on a button, or the `showModal("id")` action, and closes with `command="close"` or the `close("id")` action. Its `close` event calls an action, and `closedby="any"` lets a click outside or Escape close it. An action can close a dialog and also leave the screen that holds it. Every host draws a dialog.
 
 An iPhone shows a dialog as a sheet, as tall as its content until the screen is full. If the content can be taller, put all of it in one `scroll height="100%"` directly inside the `dialog`. To keep a title or a button in view, use `display="flex" flex-direction="column"` on the `dialog` and `flex=1 min-height=0` on the `scroll` between them. Leave out the dialog's own height so that the `scroll` can end above the keyboard.
 
@@ -393,6 +393,20 @@ component Sort:
 ```
 
 The Sort menu works on the web, iOS, macOS, Android and Linux. On iOS, the Sort button opens a native pull-down in the page body.
+
+On iOS and macOS, set `-exact-menu-indicator="visible"` on a native page button that opens a `role="menu"` popover by its literal ID. A chevron follows the title and takes the button's one symbol slot. With `"hidden"` the chevron takes no space. Omit the attribute or use `"automatic"` for the platform default.
+
+Keep the button horizontal. On iOS, `exact check` refuses a pull-down opener with its own `press` action. Put the action on the menu item instead.
+
+To switch to an icon in a narrow row, use the same boolean for the indicator and the button's content. Make one `if` the button's only child, with the icon in one branch and the text in the other. You can negate the name with `!`. For a compound condition, derive a boolean first. Omit `-exact-sizing-titles` when the symbol changes. Give the button a name that works at either width.
+
+```contract
+button aria-label="Group by" popovertarget="choices" -exact-menu-indicator=(compact ? "hidden" : "visible"):
+  if compact:
+    image "symbol:sf/square.stack"
+  else:
+    text "Frequency"
+```
 
 On the web, press Enter or Down on Sort to open the menu at the first available item. Press Up to start at the last one. If you set `autofocus` on an item, it takes focus instead. If the items load later, the menu takes focus when an item becomes available.
 
@@ -892,6 +906,29 @@ component Shelf:
 
 On Android it also works on a vertical `scroll`, where it shows more at the left and right.
 
+### Zoom a photo
+
+On the web and Android, set `-exact-max-zoom` on a `scroll` to let people zoom its child. The number is the most that the child grows, so this photo zooms up to four times its size:
+
+```contract
+component App:
+  state photo = "https://picsum.photos/id/10/1200/800"
+  view:
+    scroll height=300 -exact-max-zoom=4:
+      image photo width="100%" height="100%" object-fit="contain" alt="A lake between hills"
+```
+
+- A pinch zooms around the fingers. A double tap zooms to the point under the finger, and a second one returns to the full photo. With Reduce Motion the double tap changes the size at once. In a browser, Control with the wheel and a pinch on a trackpad zoom too.
+- The `scroll` moves over the enlarged photo. While the photo is smaller than the `scroll`, it stays in the middle.
+- In a [row of pages](#rest-on-a-card-or-a-page), a swipe turns the page. On an enlarged photo, a swipe moves the photo first, and a swipe that begins at its edge turns the page.
+- Put one element in the `scroll`. To zoom a photo together with its caption, put both in a `column`. The `scroll` moves and scales that element, so give it no `transform`, `translate`, `rotate`, `scale` or `gesture`.
+- A new image source starts again at the full size.
+- Two taps on a button, a link or a field inside press it and do not zoom. To turn the double tap off everywhere, set `touch-action="manipulation"` on the `scroll`.
+- TalkBack offers "Zoom in" and "Zoom out" as actions of the photo.
+- On Android a `scroll` action receives positions within the size before the zoom.
+
+`exact check` refuses `-exact-max-zoom` for iOS, macOS, Linux and Windows. On iOS, use [`gesture="photo-transform(...)"`](motion.md#gestures). On the others, let a button give the photo a larger `width` and `height`.
+
 ### Open a sideways scroll at its end
 
 On the web, iOS, macOS and Android, set `scroll-start="end"` on a sideways `scroll` to open it at its trailing edge. The newest week comes last in this chart, and the chart opens there:
@@ -936,7 +973,7 @@ component Slides:
 - "In view" means inside the nearest scroller around the element, or inside the window when there is none. A box with `overflow="hidden"` counts as a scroller.
 - `intersect-margin` makes that area larger or smaller, with one to four px or % lengths. `"200px 0px"` reports an element 200 pixels early. `"0px -50%"` leaves only the vertical line in the middle, so the slide on that line is the current one. The value is written out in the app and cannot follow state.
 - An element that only touches the edge of the area is in view, with a ratio of 0. Slides that are as wide as their scroller always touch it, so give them a margin as above.
-- The web, macOS and iOS send `intersect`. `exact check` refuses it for Android, Linux and Windows, and for an iOS app with a `canvas` drawer or `worlds`. `exact test` accepts it and never runs its action.
+- The web, macOS and iOS send `intersect`. `exact check` refuses it for Android, Linux and Windows, and for an iOS app with a `canvas` drawer or `worlds`. For the rows of a list on Android, [read their keys](#know-which-rows-show). `exact test` accepts it and never runs its action.
 
 ### Pull to refresh
 
@@ -1084,6 +1121,33 @@ component Groceries:
 - The web measures the list, so its `height` or `max-height` can be computed, as in `height=max(180, screen.height - 200)`, or a percentage of a parent that has a height. If the parent has no height, a percentage sets no limit and every row stays mounted.
 - The web keeps every row mounted if the list snaps or the row starts with a field, a video or an absolutely positioned element. A negative or computed `margin-block` also keeps every row mounted.
 - To window rows with `min-height` or `max-height`, use literal pixel values. For a height cap, set `overflow="hidden"` if clipping is acceptable. Images can use a cap on their own. If you set `height`, use literal pixels too. A plain view or text row can also vary in height when it has no vertical margins or height limits and the list has no vertical border. Avoid percentage heights because a windowed row cannot size itself against the list.
+
+### Know which rows show
+
+On the web and Android, `exactGeometry` reports the keys of the rows that show in a virtualized list. Use it to mark messages as read or to fetch the details of the rows on the screen:
+
+```contract
+type Port = { visibleKeys: string[] }
+type Seen = { scroll: Port? }
+
+component Words:
+  state words = ["apple", "bread", "cheese", "dates"]
+  resource seen = exactGeometry("words", threshold=0.5) as shape Seen
+  view:
+    column gap=8:
+      text (seen.scroll?.visibleKeys ?? []).join(", ")
+      list id="words" virtualized=true height=120 estimated-item-height=40:
+        for word in words key=word:
+          text word
+```
+
+- The first argument is the `id` of the list. `threshold` is the share of a row's area that has to show, a number from 0 to 1 written in place. Without it, any part of a row counts.
+- The keys are in the order of the list. They change when a row comes into view or leaves it, by a scroll, an edit or a change of size. The first keys come with the first layout, and `scroll` is `none` until then and while the list is not in the view.
+- A row shows where neither the list nor a scroller or a clipping box around it cuts it off. A row without height never shows, and neither does one that the list only holds ready.
+- Android does not count a `transform` on a row, on the list or on a box around it. The row counts where the layout put it.
+- Declare `visibleKeys` as `string[]`, or as `number[]` for a `for` with number keys. `exact check` compares the two if the `id` of the list is written in place. Read other fields of `scroll` with a second resource.
+- `exact test` has no layout. `scroll` is `none` there.
+- `exact check` refuses `visibleKeys` for iOS, macOS, Linux and Windows. On iOS and macOS, put [`intersect`](#know-when-an-element-comes-into-view) on each row. On Linux, the `scroll` event reports the first row as `firstVisibleKey`.
 
 ### Let people swipe a card to delete it
 
@@ -1397,10 +1461,10 @@ component Stats:
 ```
 
 - `compact` goes after `inset-grouped` or `grouped`. It leaves less space between sections. The space above the first card, the space around a header or footer and the height of the rows stay as they are. A `margin-top` or `margin-bottom` of your own on a section wins. macOS has no compact spacing, so the list keeps its ordinary spacing there.
-- `readable` goes after `plain`. It asks for the platform's readable margins on a wide screen. The web, Android, Linux, Windows and macOS have none, so the list keeps its ordinary margins there.
+- `readable` goes after `plain`. On iOS and iPadOS, the text of the rows, headers and footers keeps to a width that is comfortable to read, and the lines between the rows start and end with it. The rows still reach across the list, so the highlight, a press and a swipe do too. The margins follow the list's own width and the text size, and are never less than a row's ordinary margin. The web, Android, Linux, Windows and macOS have no readable margins, so the list keeps its ordinary margins there.
 - A `strong` heading has a larger type style and the color of a label. It follows the text size and keeps the alignment of the list. In a `plain` list it has the size and color of an ordinary header.
 
-iOS refuses `compact`, `readable` and the `strong` heading for now, and macOS refuses the `strong` heading. `exact check` names the word and what to write there.
+iOS refuses `compact` and the `strong` heading for now, and macOS refuses the `strong` heading. `exact check` names the word and what to write there.
 
 ### Lines between rows
 
@@ -1460,6 +1524,37 @@ component App:
 On Linux, an app with drags needs [presenters with the `transfers` feature](platforms/linux.md#install-the-tools).
 
 On Linux the drop target needs a source in the same app. Give both the same literal type, such as `dataTransfer=DataTransfer(text="Peak", type="x-exact/card", data="item-41")` on the link and `dropAccept="x-exact/card"` on the target.
+
+The `text` is public: any app can take it. On Linux, leave it out to keep the item inside the app. Such an item can also move. This app moves a card between two decks:
+
+```contract
+component App:
+  state draws: string[60] = ["Oak", "Elm"]
+  state keeps: string[60] = []
+  state status = ""
+  action keep(e: DragEvent):
+    draws = draws.filter((card) => !e.items.some((item) => item.data == card))
+    keeps = keeps.concat(e.items.map((item) => item.data))
+  action finish(e: DragEvent):
+    status = (e.dropEffect == "none" ? "The card stays where it was" : "")
+  view:
+    column gap=12:
+      for card in draws key=card:
+        link href="/" draggable=true dataTransfer=DataTransfer(type="x-exact/card", data=card, effectAllowed="move") dragend=finish:
+          text card
+      column padding=24 dropAccept="x-exact/card" dropReject=keeps drop=keep:
+        text "Move here"
+        for card in keeps key=card:
+          text card
+      text status
+```
+
+- `effectAllowed` is `"copy"`, the default, or `"move"`. The pointer shows that operation over a target that accepts the item. An item with `text`, `html` or `files` can only be copied.
+- Change both decks in the `drop` action. It runs once for each drop.
+- `dragend` can take a `DragEvent`. Its `dropEffect` is `"move"` or `"copy"` after a drop, and `"none"` after a drag that was cancelled or refused. Do not remove the card there. If the drop has already removed the link, `dragend` does not run.
+- Another app cannot read the item or its type.
+
+`exact check` refuses such an item, and a `dragend` action that takes a `DragEvent`, on the other hosts. There, add `text` for a copy that other apps can also take, or offer a Move button.
 
 On macOS, a target with `dropAccept="x-exact/file"` receives regular files from Finder, without a drag source in the app:
 

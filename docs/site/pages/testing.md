@@ -816,7 +816,9 @@ Add `--json` for each test's file, inputs, failures, injected replies and checkp
 
 ### Run the tests as another platform
 
-`exact test` gives the same result on every machine. A `use … by platform` line loads the file it names, such as `links.contract`, and `exactPage().platform` is `"web"`. `exact open` and `exact verify` do the same.
+Run `exact test` on macOS or Linux, even when you test an app for Windows. The command needs a Unix app session.
+
+By default, a `use … by platform` line loads the file it names, such as `links.contract`, and `exactPage().platform` is `"web"`. `exact open` and `exact verify` do the same.
 
 To load a platform's own files and answer with its name, use `--target`. Suppose `links.macos.contract` opens a link with [`openBrowser`](../../@main/modules/PACKAGES.md#exactin-app-browser) and `links.contract` shows a plain link. This test covers the Mac's file:
 
@@ -955,7 +957,7 @@ A false or unknown claim makes the command exit with status 1. Otherwise the ver
 
 `exact verify` also reports a claim for each test in `app.test.contract`. Each test starts in a fresh session with request counts at zero. It runs the same steps and fixtures as `exact test`, even when the walk has a lower depth limit. A test that needs a host is `unknown`.
 
-The walk does not run native modules, neither your own nor the `@exact/` packages. It leaves a call to one waiting for an answer, checks everything else, and adds a `native-calls` claim that is always `not proven` and names the operations. In an app that also has an `app.ts`, the walk fails the call instead and adds no such claim. In both cases `protocol-coverage` is `not proven` and names each module that has no model for the walk. An app cannot supply such a model. Separate runs fail each call. Show that failure with `if failed(reply)`, where `reply` is the mutation, or `requests` can stay `unknown`: an `on failed` handler is not enough. An operation that answers nothing needs no such view. Cover the replies of a module with [`answer call`](#answer-a-source-or-module) in your tests, and run the app on its platform.
+The walk does not run native modules, neither your own nor the `@exact/` packages. It leaves a call to one waiting for an answer, checks everything else, and adds a `native-calls` claim that is always `not proven` and names the operations. In an app that also has an `app.ts`, the walk fails the call instead and adds no such claim. In both cases `protocol-coverage` is `not proven` and names each module the app uses that has no model for the walk. A module imported only for its types is not one of them. An app cannot supply such a model. Separate runs fail each call. Show that failure with `if failed(reply)`, where `reply` is the mutation, or `requests` can stay `unknown`: an `on failed` handler is not enough. An operation that answers nothing needs no such view. Cover the replies of a module with [`answer call`](#answer-a-source-or-module) in your tests, and run the app on its platform.
 
 Each run compiles the app again with the settings of the command you run: its environment first, then `.env.local` and `.env`. You can change a setting without closing the session.
 

@@ -196,7 +196,9 @@ public final class GestureHandoffTest {
         PullRefreshTest.run();
         TileReorderTest.run();
         ExitMotionTest.run();
+        SlidingPagesTest.run();
         ScrollClipTest.run();
+        ScrollZoomTest.run();
         KeySurfaceTest.run();
         PhotoTimingTest.run();
         System.out.println("GestureHandoffTest passed");
@@ -273,8 +275,10 @@ final class Native {
         }
         return true;
     }
-    static boolean gestureObserveStyle(long handle, long id, int prop, double x, double y, double now) {
-        if (motion != null) motion.add(id + " " + prop + " " + x);
+    static boolean gestureObserveStyle(long handle, long id, int prop, double x, double y, double z, double w,
+            double width, double height, double now) {
+        String share = z == 0 && w == 0 ? "" : " " + z + "% " + w + "% of " + width + " " + height;
+        if (motion != null) motion.add(id + " " + prop + " " + x + share);
         observedStill = still;
         Double last = targets.put(id + ":" + prop, x);
         return last == null || last != x;
@@ -313,6 +317,14 @@ final class Native {
         if (phase == 2 && hits.length >= 3) liftY = Double.longBitsToDouble(hits[2]);
         received.add(id + ":" + phase + ":" + (int) y);
         return 0;
+    }
+
+    /** The quiet interval that core answers, if it has one. */
+    static float[] quiet;
+    static boolean quietInterval(long handle, int node, float[] out) {
+        if (quiet == null) return false;
+        System.arraycopy(quiet, 0, out, 0, 2);
+        return true;
     }
 
     static double gestureNextDeadline(long handle) { return -1; }

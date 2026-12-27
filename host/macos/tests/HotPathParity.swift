@@ -205,6 +205,7 @@ final class SessionView: NSView {
   var createdViewCount = 0
   var recycledViewCount = 0
   var keyViewLoopDirty = false
+  var keyGroups = MacKeyGroups()
   var isWindowKey = false
   var buttonBezels = MacButtonBezels()
   var scrollReportsStorage: AnyObject?
@@ -231,6 +232,13 @@ final class SessionView: NSView {
 }
 
 func macTabRank(_ s: Snapshot, _ id: UInt32) -> Int? { nil }
+struct MacKeyGroups {
+  static let enabled = false
+  func asked(_: UInt32, _: Snapshot) -> Bool? { nil }
+  static func move(_: NSEvent, _: SessionView?, in _: NSWindow?) -> Bool { false }
+  static func hold(_: SessionView) -> Never? { nil }
+  static func recover(_: Never?, _: SessionView) {}
+}
 func macRetainsFocus(_ s: Snapshot, _ id: UInt32) -> Bool { false }
 func focusMacList(_ row: SceneControlView) {}
 func forwardBoxWheelToScrollOwner(_ v: NSView, _ e: NSEvent) -> Bool { false }
@@ -243,6 +251,8 @@ enum MacWindowRegion {
   case around
   var hits: Bool { false }
 }
+func clearMacAccessValue(_ box: SceneBoxView) {}
+func hasMacButtonSpinner(_ face: MacButtonFace?) -> Bool { false }
 func macMovesWindow(_ hit: NSView?, unless taker: NSView? = nil) -> Bool? { nil }
 func paintMacChoice(_ view: SceneControlView, _ layer: CALayer, _ pressed: Bool) {
   guard view.choiceSelected else { return }

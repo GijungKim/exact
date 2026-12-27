@@ -111,6 +111,7 @@ Put a `header` first in the route's component, after an optional `head`. Give it
 | The first other text after the heading | The subtitle, on macOS and on iOS 26 and later |
 | The first `input type="search"` | The search field |
 | The first `role="tablist"` | A segmented control, one segment for each tab: in place of the title on iOS, in the middle of the toolbar on macOS. Keep the heading. It still names the page for the Back button’s history and for screen readers. |
+| A menu or a `dialog`, and on macOS another `popover` | Nothing in the bar. It opens from its button, as it does elsewhere in the page. |
 
 The web, Android and Linux draw the header in the page as you wrote it. Before a [`scroll document`](#going-back), the web also keeps it at the top of the window. None of them adds a Back button, so write one in each pushed screen, as `Message` does above. Without it, a person on Android has only the system gesture. Beside the inbox in a wide window, the same control closes the message.
 
@@ -353,6 +354,14 @@ A screen under another one stays mounted and its values stay up to date. Nobody 
 `navigationBack="back"` on the root names a control by its `id`. While that control is on screen, Back presses it instead, so Back and Cancel do the same thing in the example's compose screen. The value is an `id`, not the name of an action: `lower-navigation-back-id` warns when nothing has it.
 
 On Android, Back on the first screen of any tab leaves the app.
+
+A screen that opens or closes on Android slides a short way in the reading direction while the old screen fades out and the new one fades in. On Android 14 and later, a Back gesture moves the screen with the finger instead, where the screen can follow it. The change shows at once in these cases:
+
+- The action replaces the screen, selects another tab or goes back more than one screen, or it sets `motion(transition="none")`.
+- One of the two screens is a sheet, a `modal` or a column of its own.
+- One of them has a text field, a video, a frame or another native view.
+- The screen that closes has a `translate`, a `rotate` or a `scale` of its own, or another place than the screen under it.
+- Animations are off in the settings of the device.
 
 On the web, Back and Forward put the page and each `scroll`, `list` or `overflow="auto"` box where the reader left it. Write `scroll-restoration="manual"` on a box that your app places itself, such as a carousel with a bound `scrollLeft`.
 
