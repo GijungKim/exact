@@ -49,6 +49,7 @@ class CameraPreview {
     video.playsInline = true;
     this.live = false;
     this.ready = this.start(video);
+    this.events.emit('phase', 'starting');
   }
 
   async start(video) {

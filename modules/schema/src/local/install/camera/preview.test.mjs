@@ -49,7 +49,11 @@ test("review holds the selected frame with the camera off until retake", async (
   hide(true);
   hide(false);
   assert.equal(opened.length, 1);
+  view.setProps({front: true});
+  assert.equal(opened.length, 1);
   view.command("retake");
+  assert.deepEqual(log.at(-1), ["phase", "starting"]);
+  assert.equal(opened[1].constraints.video.facingMode.ideal, "user");
   opened[1].grant();
   await view.ready;
   assert.deepEqual(log.at(-1), ["phase", "live"]);
