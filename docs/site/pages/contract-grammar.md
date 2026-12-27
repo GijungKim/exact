@@ -1894,6 +1894,8 @@ During a drag, macOS checks up to 200 items for folders and file types. An unkno
 
 A folder, symbolic link or unreadable file prevents the entire import. If copying fails, the preview ends with `dragleave`. Then the target’s `error` action receives `"copy-failed"` once, and `drop` never runs. Removing or replacing the row during the copy discards the result.
 
+On iOS, omit the `error` action. If any file cannot be copied, the target receives `dragleave` and no `drop`. If the app calls no module that requires `fs.read` or `fs.write`, Exact deletes the copies after the drop action runs.
+
 ### Clipboard
 
 | Event | On | Values | Record | Hosts |
