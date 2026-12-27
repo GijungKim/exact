@@ -12,7 +12,8 @@ use windows::{
 };
 
 pub trait WindowFrameConsumer {
-    fn consume(&mut self, frame: WindowFrame<'_>);
+    fn consume(&mut self, frame: WindowFrame<'_>) -> Result<()>;
+    fn finish(self) -> Result<()>;
 }
 
 #[derive(Default)]
@@ -21,16 +22,21 @@ pub struct FrameProbe {
 }
 
 impl WindowFrameConsumer for FrameProbe {
-    fn consume(&mut self, frame: WindowFrame<'_>) {
+    fn finish(self) -> Result<()> {
+        Ok(())
+    }
+
+    fn consume(&mut self, frame: WindowFrame<'_>) -> Result<()> {
         let rect = frame.valid_rect;
         if self.size == (rect.right, rect.bottom) {
-            return;
+            return Ok(());
         }
         self.size = (rect.right, rect.bottom);
         eprintln!(
             "Window frame at {} ticks, {} × {} pixels, {:?}",
             frame.capture_time.Duration, rect.right, rect.bottom, frame.pixel_format
         );
+        Ok(())
     }
 }
 
@@ -39,7 +45,7 @@ pub struct WindowFrame<'a> {
     pub pixel_format: DXGI_FORMAT,
     pub valid_rect: RECT,
     pub texture: &'a ID3D11Texture2D,
-    slots: &'a mut Slots,
+    pub(super) slots: &'a mut Slots,
 }
 
 pub struct KeptWindowFrame {
@@ -144,7 +150,6 @@ impl Slots {
             },
             texture: &texture,
             slots: self,
-        });
-        Ok(())
+        })
     }
 }
