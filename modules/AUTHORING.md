@@ -467,27 +467,40 @@ can keep two frames. Releasing a kept frame frees its slot.
 
 ### Encode the window on macOS
 
-The module starts with `FrameProbe()`. To encode, supply a thread-safe
-function `receive` that takes a `WindowEncoder.Sample`. In
-`macos/Provider.swift`, set the consumer before starting capture.
+Rename `macos/Encoder.swift.in` to `macos/Encoder.swift` in the installed
+module. Leaving the file as installed keeps the encoder out of the app.
+Supply a function `receive` that takes a `WindowEncoder.Sample` off the
+main actor. In `macos/Provider.swift`, add this inside `windowCapture`
+just before it creates `WindowFrames`.
 
 ```swift
-let encoder = try WindowEncoder(output: receive)
+let encoder: WindowEncoder
+do {
+  encoder = try WindowEncoder(output: receive)
+} catch {
+  reader.yield(.init(state: "ended", reason: "failed", skipped: 0))
+  reader.finish()
+  return
+}
 consumer = encoder
 ```
 
-`WindowEncoder` in `macos/Encoder.swift` throws at startup if hardware
-HEVC is unavailable. It fits each frame's `validRect` into 1920 × 1080
+`WindowEncoder` throws at startup if hardware HEVC is unavailable.
+It fits each frame's `validRect` into 1920 × 1080
 with black bars and converts to NV12 before `consume` returns, leaving
 both `keep()` slots available to the app.
 
 Each sample carries the compressed `buffer`, capture `time` and codec
 configuration in `format`. To start a segment, call
 `encoder.requestKeyFrame()` and wait for a sample marked `isKeyFrame`.
-Return from `receive` promptly. With eight frames in flight, the encoder
-drops the next frame. Each sample reports encoder drops in `dropped`,
-separate from capture's `skipped`. After capture ends, call
-`try await encoder.stop()` to finish pending frames and release the buffers.
+The encoder calls `receive` on a serial queue. A frame stays in flight
+until `receive` returns. With eight in flight, the encoder drops the next
+frame. Each sample reports encoder drops in `dropped`, separate from
+capture's `skipped`.
+
+In `reader.onTermination`, start a task that calls `try await encoder.stop()`
+and handles any error. Wait for it to finish before closing the segment.
+Stopping delivers pending samples and releases the encoder's buffers.
 
 ### Move the window and hold its shape
 

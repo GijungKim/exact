@@ -113,9 +113,27 @@ extension WindowEncoder {
 }
 
 @main struct Main {
+  private static func checkBackpressure(_ source: Source) async throws {
+    let resume = DispatchSemaphore(value: 0)
+    let times = OSAllocatedUnfairLock(initialState: [CMTime]())
+    let encoder = try WindowEncoder { sample in
+      let time = sample.time
+      if time == Source.time(0) {
+        precondition(resume.wait(timeout: .now() + 5) == .success)
+      }
+      times.withLock { $0.append(time) }
+    }
+    for index in 0...8 { source.send(index, to: encoder) }
+    precondition(encoder.dropped == 1)
+    resume.signal()
+    try await encoder.stop()
+    precondition(times.withLock { $0 } == (0..<8).map(Source.time))
+  }
+
   static func main() async throws {
     DispatchQueue.global().asyncAfter(deadline: .now() + 15) { fatalError("encoder timed out") }
     let source = Source(device: MTLCreateSystemDefaultDevice()!)
+    try await checkBackpressure(source)
     let samples = OSAllocatedUnfairLock(uncheckedState: [WindowEncoder.Sample]())
     let ready = DispatchSemaphore(value: 0)
     let encoder = try WindowEncoder { sample in

@@ -125,7 +125,13 @@ fn installed(check: impl Fn(&str, &Packages)) {
     else {
         panic!()
     };
-    check("macos", &macos(&plan, app).unwrap());
+    let encoder = app.join("modules/window-capture/macos/Encoder.swift");
+    let selected = macos(&plan, app).unwrap();
+    assert!(!selected.providers[0].sources.contains(&encoder));
+    fs::rename(encoder.with_extension("swift.in"), &encoder).unwrap();
+    let selected = macos(&plan, app).unwrap();
+    assert!(selected.providers[0].sources.contains(&encoder));
+    check("macos", &selected);
 }
 
 fn dictionary_app() -> (tempfile::TempDir, Packages) {
@@ -496,7 +502,7 @@ fn window_capture_decodes_from_a_requested_keyframe_while_encoding_continues() {
     let files = local::install::files("window-capture").unwrap();
     let source = |name| &files.iter().find(|(path, _)| path == name).unwrap().1;
     let frame = source("macos/Frame.swift");
-    let encoder = source("macos/Encoder.swift");
+    let encoder = source("macos/Encoder.swift.in");
     run_provider(
         include_str!("../../../tests/WindowEncoderTest.swift"),
         &format!("{frame}\n{encoder}"),

@@ -33,6 +33,7 @@ final class WindowEncoder: WindowFrameConsumer {
 
   private let progress = OSAllocatedUnfairLock(initialState: Progress())
   private let session: OSAllocatedUnfairLock<Session?>
+  private let delivery = DispatchQueue(label: "window-capture.samples")
 
   init(output: @escaping @Sendable (Sample) -> Void) throws {
     session = OSAllocatedUnfairLock(uncheckedState: try Session(output: output))
@@ -67,16 +68,24 @@ final class WindowEncoder: WindowFrameConsumer {
           VTCompressionSessionEncodeFrame(
             current.encoder, imageBuffer: image, presentationTimeStamp: time, duration: .invalid,
             frameProperties: properties, infoFlagsOut: nil
-          ) { [progress, output = current.output, slots = current.slots] status, flags, buffer in
-            defer { slots.signal() }
+          ) {
+            [progress, delivery, output = current.output, slots = current.slots]
+            status, flags, buffer in
             guard status == noErr, !flags.contains(.frameDropped), let buffer,
               let format = buffer.formatDescription
             else {
               progress.withLock { $0.drop(status, retryKeyFrame: force) }
+              slots.signal()
               return
             }
-            output(
-              Sample(buffer: buffer, format: format, dropped: progress.withLock { $0.dropped }))
+            // VideoToolbox can call back before EncodeFrame returns. Hand the sample to
+            // one serial reader so the app never holds up the borrowed capture frame.
+            nonisolated(unsafe) let sample = Sample(
+              buffer: buffer, format: format, dropped: progress.withLock { $0.dropped })
+            delivery.async {
+              output(sample)
+              slots.signal()
+            }
           })
         current.lastTime = time
       } catch {
@@ -89,14 +98,14 @@ final class WindowEncoder: WindowFrameConsumer {
 
   func stop() async throws {
     let result = await withCheckedContinuation { done in
-      DispatchQueue.global().async { [session] in
+      DispatchQueue.global().async { [session, delivery] in
         let status = session.withLockUnchecked { current -> OSStatus in
           defer { current = nil }
           guard let current else { return noErr }
           return VTCompressionSessionCompleteFrames(
             current.encoder, untilPresentationTimeStamp: .invalid)
         }
-        done.resume(returning: status)
+        delivery.async { done.resume(returning: status) }
       }
     }
     try Self.check(result)
