@@ -1,4 +1,5 @@
 //! One frame in the consumer, one waiting, and one being filled by Windows.
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 pub type Size = (i32, i32);
@@ -94,4 +95,10 @@ impl<T> Queue<T> {
         let deadline = self.resize.map_or(self.idle, |r| r.1);
         Next::Wait(deadline.saturating_duration_since(now))
     }
+}
+
+pub fn available<T>(slots: &mut [Option<Arc<T>>; 2]) -> Option<&mut Option<Arc<T>>> {
+    slots
+        .iter_mut()
+        .find(|s| s.as_ref().is_none_or(|t| Arc::strong_count(t) == 1))
 }

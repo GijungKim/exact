@@ -169,7 +169,15 @@ fn seeded_window_capture_requires_its_own_grant_on_macos_and_windows() {
         let out = check(host);
         assert_eq!(out.verdict, Verdict::Pass, "{host}: {:?}", out.findings);
     }
-    assert_ne!(check("ios").verdict, Verdict::Pass);
+    for host in ["linux", "ios", "web", "android"] {
+        let out = check(host);
+        let why = format!("{:?}", out.findings);
+        assert!(why.contains("window-capture"), "{host}: {why}");
+        if host != "web" {
+            assert!(why.contains("macOS or Windows"), "{host}: {why}");
+        }
+        assert_ne!(out.verdict, Verdict::Pass, "{host}");
+    }
 }
 
 #[test]

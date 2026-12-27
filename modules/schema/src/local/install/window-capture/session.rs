@@ -32,6 +32,7 @@ use windows::{
 mod frame;
 mod picker;
 mod queue;
+mod source;
 
 use frame::{FrameProbe, Slots, WindowFrameConsumer};
 use queue::{Next, Queue};
@@ -100,13 +101,13 @@ fn run(owner: HWND, sender: &State, inbox: &Arc<Inbox>) -> Result<(), &'static s
     if !GraphicsCaptureSession::IsSupported().unwrap_or(false) {
         return Err("unsupported");
     }
+    let interop =
+        factory::<GraphicsCaptureItem, IGraphicsCaptureItemInterop>().map_err(|_| "unsupported")?;
     report(sender, "choosing", "", 0).map_err(|_| "stopped")?;
     let hwnd = picker::choose(owner, sender)?;
     if inbox.stopped() {
         return Err("stopped");
     }
-    let interop =
-        factory::<GraphicsCaptureItem, IGraphicsCaptureItemInterop>().map_err(|_| "unsupported")?;
     // Bind the selection once. Never look up a replacement by title or process.
     let item: GraphicsCaptureItem =
         unsafe { interop.CreateForWindow(hwnd) }.map_err(|_| "invalid-selection")?;
@@ -180,7 +181,15 @@ fn capture(
     sender: &State,
     consumer: &mut impl WindowFrameConsumer,
 ) -> WinResult<()> {
-    let device = device()?;
+    let (native, device) = device()?;
+    // A lost device can stop notifications without closing the window.
+    let handle = hwnd.0 as isize;
+    let interruption = move || unsafe {
+        source::interruption(
+            IsWindow(Some(HWND(handle as _))).as_bool(),
+            native.GetDeviceRemovedReason().is_ok(),
+        )
+    };
     inbox
         .queue
         .lock()
@@ -210,11 +219,12 @@ fn capture(
         Ok(())
     }))?;
     let pending = Arc::downgrade(inbox);
+    let frame_error = interruption.clone();
     let frame_token = pool.FrameArrived(
         &TypedEventHandler::<Direct3D11CaptureFramePool, _>::new(move |pool, _| {
             if let Some(inbox) = pending.upgrade() {
                 if pool.ok().and_then(|pool| inbox.arrive(pool)).is_err() {
-                    inbox.stop("failed");
+                    inbox.stop(frame_error().unwrap_or("failed"));
                 }
             }
             Ok(())
@@ -234,8 +244,8 @@ fn capture(
                 Next::Pause => {
                     // Closed can be late or absent. Check the original handle
                     // even when the window was already paused.
-                    if !unsafe { IsWindow(Some(hwnd)) }.as_bool() {
-                        inbox.stop("window-closed");
+                    if let Some(reason) = interruption() {
+                        inbox.stop(reason);
                         break;
                     }
                     "paused"
@@ -270,6 +280,9 @@ fn capture(
         }
         Ok(())
     })();
+    if result.is_err() {
+        inbox.stop(interruption().unwrap_or("failed"));
+    }
     let _ = pool.RemoveFrameArrived(frame_token);
     let _ = item.RemoveClosed(close_token);
     let _ = session.Close();
@@ -277,7 +290,7 @@ fn capture(
     result
 }
 
-fn device() -> WinResult<IDirect3DDevice> {
+fn device() -> WinResult<(ID3D11Device, IDirect3DDevice)> {
     let mut device = None;
     // SAFETY: Windows captures on its own thread while the consumer can
     // copy on ours. Serialize access to the shared immediate context.
@@ -297,6 +310,6 @@ fn device() -> WinResult<IDirect3DDevice> {
         let threads: ID3D11Multithread = device.GetImmediateContext()?.cast()?;
         let _ = threads.SetMultithreadProtected(true);
         let dxgi: IDXGIDevice = device.cast()?;
-        CreateDirect3D11DeviceFromDXGIDevice(&dxgi)?.cast()
+        Ok((device, CreateDirect3D11DeviceFromDXGIDevice(&dxgi)?.cast()?))
     }
 }

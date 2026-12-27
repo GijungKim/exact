@@ -454,8 +454,10 @@ The texture follows the window after its size stays the same for 100 ms.
   `rust/frame.rs` for the trait. The Direct3D 11 texture has a `valid_rect`
   and a `capture_time` in 100 ns ticks from the system performance counter.
   During a drag the image can be clipped. After a second without a frame
-  the stream reports `paused`. The next frame resumes delivery. To keep
-  a frame, take `mut frame: WindowFrame<'_>` and call `frame.keep()`.
+  the stream reports `paused`, even if the picture is simply still. The
+  next frame resumes delivery. Losing the graphics device ends capture
+  with `failed`. To keep a frame, take `mut frame: WindowFrame<'_>` and
+  call `frame.keep()`.
   The result is `Ok(Some(kept))` after a GPU copy of the valid area,
   `Ok(None)` when both slots are full or an error if the copy fails.
 

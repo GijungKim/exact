@@ -49,6 +49,11 @@ pub struct KeptWindowFrame {
     texture: Arc<ID3D11Texture2D>,
 }
 
+const _: fn() = || {
+    fn assert_send<T: Send>() {}
+    assert_send::<KeptWindowFrame>();
+};
+
 impl KeptWindowFrame {
     pub fn texture(&self) -> &ID3D11Texture2D {
         &self.texture
@@ -59,12 +64,7 @@ impl WindowFrame<'_> {
     /// Keep this object until the last GPU or encoder read completes. The
     /// frame pool can overwrite the borrowed texture as soon as consume returns.
     pub fn keep(&mut self) -> Result<Option<KeptWindowFrame>> {
-        let Some(slot) = self
-            .slots
-            .0
-            .iter_mut()
-            .find(|s| s.as_ref().is_none_or(|t| Arc::strong_count(t) == 1))
-        else {
+        let Some(slot) = super::queue::available(&mut self.slots.0) else {
             return Ok(None);
         };
         let rect = self.valid_rect;

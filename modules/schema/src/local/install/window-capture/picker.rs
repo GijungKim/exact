@@ -1,5 +1,5 @@
 //! The system picker also offers displays. This dialog offers windows only.
-use super::{Sender, WindowCaptureState};
+use super::{source::Window, Sender, WindowCaptureState};
 use std::{mem::size_of_val, sync::Arc};
 use windows::{
     core::BOOL,
@@ -10,15 +10,7 @@ use windows::{
     },
 };
 
-#[derive(PartialEq)]
-struct Window {
-    hwnd: HWND,
-    thread: u32,
-    process: u32,
-    title: Vec<u16>,
-}
-
-fn window(hwnd: HWND) -> Option<Window> {
+fn window(hwnd: HWND) -> Option<Window<HWND>> {
     let mut title = [0; 512];
     let mut process = 0;
     let mut cloaked = 0u32;
@@ -39,7 +31,7 @@ fn window(hwnd: HWND) -> Option<Window> {
         );
         let thread = GetWindowThreadProcessId(hwnd, Some(&mut process));
         let len = GetWindowTextW(hwnd, &mut title) as usize;
-        (thread != 0 && cloaked == 0 && len != 0).then(|| Window {
+        (thread != 0 && cloaked == 0).then(|| Window {
             hwnd,
             thread,
             process,
@@ -50,7 +42,7 @@ fn window(hwnd: HWND) -> Option<Window> {
 
 struct Choices<'a> {
     owner: HWND,
-    windows: Vec<Window>,
+    windows: Vec<Window<HWND>>,
     sender: &'a Sender<WindowCaptureState>,
     open: Arc<()>,
 }
@@ -86,7 +78,7 @@ pub(super) fn choose(
         _ => {
             let choice = &list.windows[index as usize - 1];
             // A window may have closed while the list was visible.
-            if window(choice.hwnd).as_ref() != Some(choice) {
+            if !window(choice.hwnd).is_some_and(|current| choice.matches(&current)) {
                 return Err("invalid-selection");
             }
             Ok(choice.hwnd)
@@ -97,7 +89,7 @@ pub(super) fn choose(
 unsafe extern "system" fn add(hwnd: HWND, data: LPARAM) -> BOOL {
     let list = &mut *(data.0 as *mut Choices);
     if hwnd != list.owner {
-        if let Some(choice) = window(hwnd) {
+        if let Some(choice) = window(hwnd).filter(|w| w.title.len() > 1) {
             list.windows.push(choice);
         }
     }
@@ -133,7 +125,10 @@ unsafe extern "system" fn dialog(hwnd: HWND, message: u32, wp: WPARAM, lp: LPARA
                 }
             });
         }
-        WM_COMMAND if wp.0 as u16 == IDOK.0 as u16 => {
+        WM_COMMAND
+            if wp.0 as u16 == IDOK.0 as u16
+                || (wp.0 as u16 == LIST as u16 && wp.0 >> 16 == LBN_DBLCLK as usize) =>
+        {
             let row = SendDlgItemMessageW(hwnd, LIST, LB_GETCURSEL, WPARAM(0), LPARAM(0)).0;
             if row >= 0 {
                 let _ = EndDialog(hwnd, row + 1);
@@ -159,7 +154,7 @@ fn template() -> Vec<u32> {
         (style >> 16) as u16,
         0,
         0,
-        3,
+        4,
         0,
         0,
         260,
@@ -174,28 +169,35 @@ fn template() -> Vec<u32> {
         if words.len() % 2 != 0 {
             words.push(0);
         }
-        let style = (WS_CHILD | WS_VISIBLE | WS_TABSTOP).0 | flags;
+        let style = (WS_CHILD | WS_VISIBLE).0 | flags;
         words.extend([style as u16, (style >> 16) as u16, 0, 0]);
         words.extend(bounds);
         words.extend([id, 0xffff, kind]);
         words.extend(label.encode_utf16());
         words.extend([0, 0]);
     };
+    control(0xffff, 0x82, 0, [8, 6, 244, 10], "&Windows");
     control(
         LIST as u16,
         0x83,
-        (WS_BORDER | WS_VSCROLL).0 | LBS_NOINTEGRALHEIGHT as u32,
-        [8, 8, 244, 133],
+        (WS_BORDER | WS_VSCROLL | WS_TABSTOP).0 | (LBS_NOINTEGRALHEIGHT | LBS_NOTIFY) as u32,
+        [8, 18, 244, 123],
         "",
     );
     control(
         IDOK.0 as u16,
         0x80,
-        BS_DEFPUSHBUTTON as u32,
+        WS_TABSTOP.0 | BS_DEFPUSHBUTTON as u32,
         [142, 149, 52, 16],
         "Share",
     );
-    control(IDCANCEL.0 as u16, 0x80, 0, [200, 149, 52, 16], "Cancel");
+    control(
+        IDCANCEL.0 as u16,
+        0x80,
+        WS_TABSTOP.0,
+        [200, 149, 52, 16],
+        "Cancel",
+    );
     words.push(0);
     words
         .chunks_exact(2)

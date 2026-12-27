@@ -2,6 +2,9 @@
 #[path = "../install/window-capture/queue.rs"]
 mod queue;
 
+#[path = "../install/window-capture/source.rs"]
+mod source;
+
 use queue::{Next, Queue};
 use std::time::{Duration, Instant};
 
@@ -56,4 +59,54 @@ fn seeded_only_the_settled_window_size_replaces_the_pool() {
     queue.offer(12, (809, 600), at(201));
     assert!(matches!(queue.next(at(301)), Next::Frame(12)));
     assert_eq!(queue.skipped, 1);
+
+    queue.offer(13, (1024, 768), at(310));
+    assert!(matches!(queue.next(at(410)), Next::Resize((1024, 768))));
+    assert_eq!(queue.skipped, 2, "recreating the pool discarded frame 13");
+    assert!(matches!(queue.next(at(411)), Next::Wait(_)));
+}
+
+#[test]
+fn a_window_can_change_its_title_while_the_picker_is_open() {
+    let row = |hwnd, thread, process, title: &str| source::Window {
+        hwnd,
+        thread,
+        process,
+        title: title.encode_utf16().collect(),
+    };
+    let choice = row(1, 2, 3, "0:01");
+    let mut current = row(1, 2, 3, "0:02");
+    assert!(choice.matches(&current));
+    current.title.clear();
+    assert!(choice.matches(&current));
+    assert!(!choice.matches(&row(4, 2, 3, "0:01")));
+    assert!(!choice.matches(&row(1, 4, 3, "0:01")));
+    assert!(!choice.matches(&row(1, 2, 4, "0:01")));
+}
+
+#[test]
+fn an_idle_source_pauses_only_while_the_window_and_device_survive() {
+    assert_eq!(source::interruption(true, true), None);
+    assert_eq!(source::interruption(true, false), Some("failed"));
+    assert_eq!(source::interruption(false, true), Some("window-closed"));
+}
+
+#[test]
+fn a_kept_frame_reserves_its_slot_across_resize_and_stop() {
+    use std::sync::Arc;
+    let mut slots = [None, None];
+    let mut keep = |width| {
+        let slot = queue::available(&mut slots)?;
+        *slot = Some(Arc::new(width));
+        slot.clone()
+    };
+    let first = keep(800).unwrap();
+    let second = keep(900).unwrap();
+    assert!(keep(1000).is_none());
+    drop(second);
+    let third = keep(1000).unwrap();
+    assert!(keep(1100).is_none());
+    assert_eq!(slots[0].as_deref(), Some(&800));
+    drop(slots);
+    assert_eq!((*first, *third), (800, 1000));
 }

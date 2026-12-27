@@ -163,6 +163,7 @@ pub fn files(name: &str) -> Result<Vec<(String, String)>, String> {
             ("rust/picker.rs".into(), include_str!("install/window-capture/picker.rs").into()),
             ("rust/frame.rs".into(), include_str!("install/window-capture/frame.rs").into()),
             ("rust/queue.rs".into(), include_str!("install/window-capture/queue.rs").into()),
+            ("rust/source.rs".into(), include_str!("install/window-capture/source.rs").into()),
         ],
         _ => {
             return Err(
