@@ -30,6 +30,7 @@ mod ledger;
 #[path = "../tests/fixtures/links.rs"]
 mod link_fixture;
 mod native_views;
+pub use native_views::inspect;
 #[path = "../../hybrid/compile/plan.rs"]
 mod plan;
 pub use plan::{
