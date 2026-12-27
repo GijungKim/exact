@@ -87,6 +87,10 @@ impl Parts {
         })
     }
 
+    pub(super) fn holding_last_frame(&self) -> bool {
+        self.resting && self.span.end == self.length
+    }
+
     pub(super) fn rate(&self, speed: f64) -> bool {
         let matches = || self.clock.ClockRate().ok() == Some(speed);
         matches() || self.clock.SetClockRate(speed).is_ok() && matches()
@@ -176,10 +180,15 @@ impl Parts {
                 jump = Some(self.span.start);
             } else {
                 ends += 1;
-                // The controller can report its end one clock tick late. Hold
-                // the picture just inside the part even after a resize.
-                jump = Some(self.span.last());
-                stop = true;
+                if self.span.end == self.length {
+                    // The decoder can clear its surface at EOF. Keep the last
+                    // presented frame until a new selection or seek arrives.
+                    self.resting = true;
+                } else {
+                    // A clock tick late can show the next part on a resize.
+                    jump = Some(self.span.last());
+                    stop = true;
+                }
             }
         }
         let joined = self.joined();

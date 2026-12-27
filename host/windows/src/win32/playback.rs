@@ -402,6 +402,9 @@ impl Player {
         if let Some(parts) = &mut self.parts {
             if validated && desired() == Some(settings) {
                 parts.update(&self.player, self.load, shared, paused, wake)?;
+                if parts.holding_last_frame() {
+                    return Ok(());
+                }
                 if let Some(reader) = &mut self.reader {
                     reader.show(&self.player, self.load, shared, wake)?;
                 }

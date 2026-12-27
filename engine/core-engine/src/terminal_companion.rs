@@ -230,9 +230,8 @@ impl<const DATA: bool, const EDITS: bool, const ROUTES: bool, const SELECT: u32>
             #[cfg(feature = "desktop-audio")]
             if let Some(old) = previous.audio.get(&node_num) {
                 if self.track(node_num, row).as_ref() != Some(old)
-                    || audio_volume(row) != previous.audio_volume.get(&node_num).copied()
-                    || audio_rate(row) != previous.audio_rate.get(&node_num).copied()
-                    || video_part(row) != previous.video_parts.get(&node_num).copied()
+                    || playback_settings(row).as_ref()
+                        != previous.playback.get(&node_num).map(Box::as_ref)
                 {
                     return true;
                 }
@@ -1017,15 +1016,9 @@ impl<const DATA: bool, const EDITS: bool, const ROUTES: bool, const SELECT: u32>
                     if meta.semantic_tag.as_deref() != Some("audio") {
                         meta.image_source = Some(track.source.clone());
                     }
-                    if let Some(part) = video_part(row) {
-                        companion.video_parts.insert(node_num, part);
-                    }
                     companion.audio.insert(node_num, track);
-                    if let Some(rate) = audio_rate(row) {
-                        companion.audio_rate.insert(node_num, rate);
-                    }
-                    if let Some(level) = audio_volume(row) {
-                        companion.audio_volume.insert(node_num, level);
+                    if let Some(settings) = playback_settings(row) {
+                        companion.playback.insert(node_num, Box::new(settings));
                     }
                 }
             }

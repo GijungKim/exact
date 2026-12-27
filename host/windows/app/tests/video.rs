@@ -39,8 +39,8 @@ fn seeded_changing_only_the_part_preserves_the_track() {
     let first = display.host.companion();
     let track = first.audio.values().next().unwrap().clone();
     assert!(!track.paused);
-    assert_eq!(first.audio_volume[&track.node], 0.);
-    let part = first.video_parts[&track.node];
+    assert_eq!(first.playback[&track.node].volume.unwrap(), 0.);
+    let part = first.playback[&track.node].part.unwrap();
     assert_eq!(
         (part.start, part.end, part.repeat),
         (Some(0.), Some(2.5), false)
@@ -49,7 +49,7 @@ fn seeded_changing_only_the_part_preserves_the_track() {
     send(&mut display, Input::Tick);
     let next = display.host.companion();
     assert_eq!(next.audio[&track.node], track);
-    let part = next.video_parts[&track.node];
+    let part = next.playback[&track.node].part.unwrap();
     assert_eq!(
         (part.start, part.end, part.repeat),
         (Some(2.5), Some(4.), true)
@@ -57,6 +57,6 @@ fn seeded_changing_only_the_part_preserves_the_track() {
 
     click(&mut display, "jump");
     assert_eq!(rx.try_recv().unwrap(), (track.clone(), 1.5));
-    let part = display.host.companion().video_parts[&track.node];
+    let part = display.host.companion().playback[&track.node].part.unwrap();
     assert_eq!((part.start, part.end), (Some(1.), Some(2.)));
 }
