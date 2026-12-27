@@ -857,6 +857,8 @@ component App:
 
 With `"host": {"ios": {"minimumOS": "17.0"}, "macos": {"minimumOS": "14.0"}}` in `app.json`, this app passes `exact check` on the web, iOS, macOS, Android, Linux and Windows. Plain `exact check` and `exact check macos` warn that macOS draws the switch and the slider in the system accent. Without the `host` keys, `exact check` does not warn.
 
+`caret-color` colours the insertion point in the text fields of an element, on the web, iOS, macOS, Android and Linux. On iOS the selection, its handles and the button above the keyboard take the same colour, because UIKit draws them all in the tint of the field.
+
 ## Content helpers
 
 `exact:content` is a library of Contract components for an app's content that comes with Exact. Import a part by name with `use`, and call it with parentheses. Pass every prop, with `none` for an option you don't need. Only `Badge`'s `ink` has a default, `none`, so you can leave it out.
