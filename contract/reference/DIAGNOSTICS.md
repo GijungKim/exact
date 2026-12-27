@@ -9943,7 +9943,8 @@ no implementation of `…` declares words for `…` on `…`; the platforms with
 ### `contract-module-bytes`
 
 ```text
-`…` of `…` carries bytes, which Contract has none of: call it in `app.ts` and send Contract what it needs
+… carries bytes, which Contract has none of, and `app.ts` cannot …: change the provider to give Contract a type it can read, such as the path of a file with the bytes
+… carries bytes, which Contract has none of: call it in `app.ts` and send Contract what it needs
 ```
 
 ### `contract-module-color`
@@ -10706,13 +10707,6 @@ Read the full message for this ID in the compiler output for your program.
 Call subscribePush() from @exact/notifications or remove quiet_push_when_shown from app.json.
 Only the Mac and iOS hosts draw with the canonical renderer yet. Remove `renderer` from app.json.
 web_routes.transition requires the web publisher. Remove it from this target's app.json.
-```
-
-### `grant-device-missing`
-
-```text
-… needs `… …`'s purpose, and strings/….json has no "…": add `…`, the text the person is shown when asked (the build refuses the grant without it)
-… … unless the app grants `…`, and no file of the app's data module names it: add `…` to ……
 ```
 
 ### `grant-missing`
