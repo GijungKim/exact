@@ -360,7 +360,7 @@ impl Lowerer<'_> {
                 }
                 let has = |name| expanded.iter().any(|a| a.name == name);
                 let styled = atoms::is_markdown(expanded) || has("atompress");
-                if in_text || tag == "textarea" && styled {
+                if tag == "textarea" && styled {
                     sites.apple_atoms.get_or_insert(atoms);
                 }
             }
