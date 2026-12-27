@@ -136,6 +136,7 @@ impl swift_hooks::SwiftHooks {
             || self.colour_scopes
             || self.file_drops
             || self.hover
+            || self.pointer_events
             || self.context_events
             || self.material
             || self.transform
@@ -311,6 +312,7 @@ pub(super) fn context_sources(
     character: bool,
     tier2: bool,
 ) {
+    sources.swift(hooks.pointer_events, "swift/PointerInput");
     sources.swift(hooks.context_events, "swift/ContextClick");
     sources.swift(hooks.context_events && hooks.gestures, "motion/OwnHold");
     if hooks.context_events && character {
@@ -353,6 +355,7 @@ impl swift_hooks::SwiftHooks {
             || self.native_views
             || self.reader.is_some()
             || self.playback.reports()
+            || self.pointer_events
             || self.context_events
     }
 
@@ -362,6 +365,7 @@ impl swift_hooks::SwiftHooks {
             || self.hrefs
             || self.file_drops
             || self.hover
+            || self.pointer_events
             || self.context_events
             || self.refresh
             || self.input_controls()

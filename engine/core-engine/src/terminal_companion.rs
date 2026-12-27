@@ -755,7 +755,7 @@ impl<const DATA: bool, const EDITS: bool, const ROUTES: bool, const SELECT: u32>
         let id = self.view.numbers.resolve(&session.reader(), node);
         let facts = id.map_or_else(Vec::new, |id| session.pointer_facts(id, [0.; 2]));
         let record = super::input::pointer_record(
-            "mouse",
+            ("mouse", 1.),
             sample.border.map(f64::from),
             sample.client.map(f64::from),
             button,
