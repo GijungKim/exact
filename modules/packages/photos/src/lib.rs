@@ -8,12 +8,15 @@ pub mod native;
 mod tests;
 
 use exact_module_doubles::{L1Reducer, ReducerEffect, ReducerInput, ReducerState, StepEnv};
+pub use exact_module_schema::local::photos::*;
 use exact_module_schema::*;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::collections::BTreeSet;
 
-pub const PACKAGE_ID: &str = "@exact/photos";
+pub const KOTLIN_PACKAGE: &str = "exact.modules.exact_photos";
+pub const ANDROID_PICKER: &str = include_str!("../android/host/Picker.kt");
+pub const ANDROID_SELECTION: &str = include_str!("../android/PhotoSelection.kt");
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -121,7 +124,7 @@ pub fn schema() -> ModuleSchema {
         binding: Some(binding.into()),
         predicates: vec![SupportPredicate {
             field: SLICE_PREDICATE.into(),
-            allowed_values: vec!["picker".into()],
+            allowed_values: vec![PICKER.into()],
         }],
         receipt_class,
     };
@@ -162,12 +165,15 @@ pub fn schema() -> ModuleSchema {
         }],
         slices: vec![
             SliceDecl {
-                name: "picker".into(),
+                name: PICKER.into(),
                 link_unit: "exact_pkg_photos_picker".into(),
                 shared_rust_core: Some("exact-pkg-photos".into()),
                 host_services: vec!["image-handle".into()],
                 grants: vec![],
-                contributions: vec![],
+                contributions: vec![BundleContribution::AdapterSources {
+                    target: Target::Ios,
+                    paths: vec!["swift/ExactPhotos.swift".into(), "swift/PickerProvider.swift".into()],
+                }],
                 required_config_keys: vec![],
                 doc: "Permissionless system Photo Picker and camera sheet.".into(),
             },
@@ -262,8 +268,8 @@ pub fn schema() -> ModuleSchema {
         }],
         operations: vec![
             OperationDecl {
-                name: "pickMedia".into(),
-                slice: "picker".into(),
+                name: PICK_MEDIA.into(),
+                slice: PICKER.into(),
                 affinity: ExecutionAffinity::Main,
                 sync_from_owner: false,
                 args: vec![],
@@ -344,7 +350,7 @@ impl L1Reducer for PhotosReducer {
                 request_id,
                 operation,
                 ..
-            } if operation == "pickMedia" || operation == "queryLibrary" => (
+            } if operation == PICK_MEDIA || operation == "queryLibrary" => (
                 next,
                 vec![ReducerEffect::Reply {
                     request_id: *request_id,

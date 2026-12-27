@@ -13,6 +13,7 @@ use exact_pkg_local_network as local_network;
 use exact_pkg_location as location;
 use exact_pkg_notifications as notifications;
 use exact_pkg_passkeys as passkeys;
+use exact_pkg_photos as photos;
 use library::Library;
 use sha2::{Digest, Sha256};
 use std::borrow::Cow;
@@ -333,6 +334,7 @@ fn granted(plan: &exact_plan::Plan, id: &str, root: &Path) -> Result<(ModuleSche
         location::PACKAGE_ID => local::location_provider(plan, id, location::schema()),
         notifications::PACKAGE_ID => local::reminder_provider(plan, id, notifications::schema()),
         passkeys::PACKAGE_ID => local::passkeys_provider(plan, id, passkeys::schema()),
+        photos::PACKAGE_ID => local::photos_provider(plan, id, photos::schema()),
         scanner::ID => local::scanner::linked(plan),
         _ => {
             exact_core_plan::native_tables::reads_audio_level(plan, local::reads_level)?;
@@ -447,6 +449,7 @@ pub fn check_manifests(plan: &exact_plan::Plan, app: &Path, min_sdk: u32) -> Res
         | location::PACKAGE_ID
         | notifications::PACKAGE_ID
         | passkeys::PACKAGE_ID
+        | photos::PACKAGE_ID
         | scanner::ID = local::provider_interface(id)
         {
             granted(plan, id, &root)?;
@@ -705,6 +708,12 @@ pub(crate) fn stage_or_check(
             write(dir, "Contacts.kt", contacts::ANDROID_SOURCE)?;
             sources += 1;
             (schema, contacts::KOTLIN_PACKAGE.into(), Vec::new())
+        } else if local::provider_interface(id) == photos::PACKAGE_ID {
+            let (schema, _) = granted(plan, id, &root)?;
+            write(dir, "Picker.kt", photos::ANDROID_PICKER)?;
+            write(dir, "PhotoSelection.kt", photos::ANDROID_SELECTION)?;
+            sources += 2;
+            (schema, photos::KOTLIN_PACKAGE.into(), Vec::new())
         } else if local::provider_interface(id) == local_auth::PACKAGE_ID {
             let (schema, permission) = permitted(plan, id, &root)?;
             // The permission is granted at install, so no call asks for it.

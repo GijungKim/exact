@@ -4,7 +4,6 @@ import android.content.Context
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
-import android.provider.OpenableColumns
 import androidx.activity.result.ActivityResultCaller
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.PickVisualMediaRequest
@@ -22,15 +21,6 @@ import kotlin.concurrent.read
 import kotlin.concurrent.write
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
-
-data class ExactPhotoPickPolicy(
-    val maxCount: Int = 16,
-    val maxBytesPerItem: Long = 50L * 1024L * 1024L,
-    val allowImages: Boolean = true,
-    val allowVideos: Boolean = true,
-) {
-    val boundedMaxCount: Int = maxCount.coerceIn(1, 64)
-}
 
 data class ExactPickedPhoto(
     val id: String,
@@ -50,11 +40,12 @@ data class ExactPickedPhoto(
  * Picked files are copied on a session-owned single-thread executor, never on the UI thread.
  */
 class ExactPhotosSession(
-    private val context: Context,
+    context: Context,
     private val sessionId: Long,
     private val generation: Long,
     private val policy: ExactPhotoPickPolicy = ExactPhotoPickPolicy(),
 ) : ExactPhotosPickerSlice {
+    private val selection = PhotoSelection(context.contentResolver, policy)
     private val rwLock = ReentrantReadWriteLock()
     private val stateMonitor = Any()
     private val stagingDir = File(context.cacheDir, "exact-photos-$sessionId-$generation")
@@ -199,52 +190,7 @@ class ExactPhotosSession(
         !destroyed && pending === pick
     }
 
-    fun validateMediaUri(uri: Uri): String {
-        val raw = uri.toString()
-        require(
-            !raw.contains("..") &&
-                !raw.contains('?') &&
-                !raw.contains('#') &&
-                !raw.contains('\\') &&
-                !raw.contains('%') &&
-                raw.none { it.code < 0x20 || it.code == 0x7f || it.isWhitespace() },
-        ) {
-            "unsafe media URI: $raw"
-        }
-        // Mirrors Rust `validate_android_media_uri` segment for segment.
-        val images = "content://media/external/images/media/"
-        val videos = "content://media/external/video/media/"
-        val picker = "content://media/picker/"
-        return when {
-            raw.startsWith(images) && isDigits(raw.removePrefix(images)) -> "image"
-            raw.startsWith(videos) && isDigits(raw.removePrefix(videos)) -> "video"
-            raw.startsWith(picker) && isPickerPath(raw.removePrefix(picker)) -> "image"
-            else -> throw IllegalArgumentException("untrusted content URI refused: $raw")
-        }
-    }
-
-    private fun isDigits(s: String): Boolean = s.isNotEmpty() && s.all { it in '0'..'9' }
-
-    // `<user-digits>/com.android.providers.media.photopicker/media/<id-digits>`.
-    private fun isPickerPath(rest: String): Boolean {
-        val segs = rest.split('/')
-        return segs.size == 4 &&
-            isDigits(segs[0]) &&
-            segs[1] == "com.android.providers.media.photopicker" &&
-            segs[2] == "media" &&
-            isDigits(segs[3])
-    }
-
-    private fun validateMime(mime: String): String {
-        val norm = mime.trim().lowercase()
-        val images = setOf("image/jpeg", "image/png", "image/webp", "image/heic", "image/heif", "image/gif")
-        val videos = setOf("video/mp4", "video/quicktime", "video/webm")
-        return when {
-            policy.allowImages && norm in images -> "image"
-            policy.allowVideos && norm in videos -> "video"
-            else -> throw IllegalArgumentException("unsupported MIME type: $norm")
-        }
-    }
+    fun validateMediaUri(uri: Uri): String = selection.validateMediaUri(uri)
 
     // The pick stays registered while its files stage, so `destroy()` and cancellation can still win it.
     private fun handlePickedUris(uris: List<Uri>) {
@@ -316,14 +262,7 @@ class ExactPhotosSession(
         return try {
             val out = ArrayList<ExactPickedPhoto>(uris.size)
             for (uri in uris) {
-                validateMediaUri(uri)
-                val mime = context.contentResolver.getType(uri)
-                    ?: throw IllegalArgumentException("missing MIME type for $uri")
-                val kind = validateMime(mime)
-                val declared = querySize(uri)
-                require(declared <= policy.maxBytesPerItem) {
-                    "attachment size $declared exceeds ${policy.maxBytesPerItem}"
-                }
+                val (mime, kind) = selection.inspect(uri)
                 val (assetId, dest) = synchronized(stateMonitor) {
                     check(!destroyed) { "Destroyed" }
                     check(pending === pick) { "Cancelled" }
@@ -335,7 +274,7 @@ class ExactPhotosSession(
                     Pair(id, file)
                 }
                 val copied = copyBounded(pick, uri, dest)
-                out.add(ExactPickedPhoto(assetId, kind, mime.lowercase(), copied, dest))
+                out.add(ExactPickedPhoto(assetId, kind, mime, copied, dest))
             }
             Result.success(out)
         } catch (err: Throwable) {
@@ -351,39 +290,8 @@ class ExactPhotosSession(
         }
     }
 
-    /** Copies in fixed chunks and stops as soon as the item passes its byte cap or the session ends. */
-    private fun copyBounded(pick: PendingPick, uri: Uri, dest: File): Long {
-        val input = context.contentResolver.openInputStream(uri)
-            ?: throw IllegalStateException("unable to open stream for $uri")
-        var total = 0L
-        input.use { source ->
-            dest.outputStream().use { sink ->
-                val buffer = ByteArray(64 * 1024)
-                while (true) {
-                    check(isCurrent(pick) && !Thread.currentThread().isInterrupted) { "Destroyed or cancelled" }
-                    val n = source.read(buffer)
-                    if (n < 0) break
-                    total += n
-                    require(total <= policy.maxBytesPerItem) {
-                        "attachment exceeds ${policy.maxBytesPerItem} bytes"
-                    }
-                    sink.write(buffer, 0, n)
-                }
-            }
-        }
-        require(total >= 1) { "attachment is empty" }
-        return total
-    }
-
-    private fun querySize(uri: Uri): Long {
-        context.contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { c ->
-            if (c.moveToFirst()) {
-                val idx = c.getColumnIndex(OpenableColumns.SIZE)
-                if (idx >= 0) return c.getLong(idx)
-            }
-        }
-        return 0L
-    }
+    private fun copyBounded(pick: PendingPick, uri: Uri, dest: File) =
+        selection.copyBounded(uri, dest) { isCurrent(pick) }
 
     override fun destroy(sessionId: Long) {
         if (sessionId != this.sessionId) return

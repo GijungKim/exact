@@ -35,7 +35,8 @@ a host that cannot link these providers.
 - Standalone iOS and Android apps without collections can read the device's
   position with [`@exact/location`](#exactlocation).
 - Standalone iOS and Android apps without collections can let a person
-  choose contacts with [`@exact/contacts`](#exactcontacts).
+  choose contacts with [`@exact/contacts`](#exactcontacts) and photos or videos
+  with [`pickMedia`](#exactphotos).
 - Standalone iOS, macOS and Android apps without collections can read the
   device's details and follow its network with [`@exact/device`](#exactdevice).
 - Standalone iOS, macOS and Android apps without collections can ask for
@@ -2634,10 +2635,11 @@ Before Android 14, `isSupported` answers false and `create` and `get` answer
 
 ### `@exact/photos`
 
-On the web, use `pickMedia` to let the user choose photos and videos.
-The browser picker returns only the selected files. `exact check web`
-refuses `queryLibrary` even with the `photos.library` grant. The five
-native targets refuse both calls.
+Use `pickMedia` on the web or in a standalone iOS or Android app without
+collections. Add `"@exact/photos"` to `packages` in `app.json`. The app
+receives only the files a person selects. All three targets refuse
+`queryLibrary` even with the `photos.library` grant. The other native
+targets refuse both calls.
 
 | Operation | Options | Result | Grants |
 |---|---|---|---|
@@ -2649,12 +2651,19 @@ or `"video"`. `pickMedia` opens the system picker and needs no grant. Call
 it from an action that a person starts. Closing the picker without choosing
 a file fails the call with `Cancelled`.
 
+On iOS and Android, the [picker example](packages/photos/tests/choose)
+displays a selected image with `image(picked.id)`. The ID names a
+temporary copy under `app:/tmp/` for this session. Copy the file before the
+session ends if the app needs to keep it. A selection can contain up to 16
+items of up to 50 MiB each. On older Android devices without the system
+photo picker, a gallery can return a single MediaStore item.
+
 On iOS, if the images are in Files, use
 `input type="file" accept="image/*" multiple change=picked aria-label="Choose images"`.
 The document picker passes the selected files to
 `action picked(files: Picked[])`. To respond when a person cancels the
 picker, add `cancel=stop` to the input and declare `action stop` without
-parameters. The Photos library needs a separate picker.
+parameters.
 
 ### `@exact/shader`
 
