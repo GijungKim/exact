@@ -76,6 +76,7 @@ class CameraPreview {
       this.open();
     } else if (name === 'shutter' && this.live) {
       const video = this.video;
+      if (!video.videoWidth || !video.videoHeight) return;
       const photo = this.show('canvas');
       photo.width = video.videoWidth;
       photo.height = video.videoHeight;

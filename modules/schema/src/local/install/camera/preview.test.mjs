@@ -82,3 +82,22 @@ test("a late camera cannot replace a newer lens or hide its failure", async () =
   assert.equal(log.at(-1)[0], "unavailable");
   view.destroy();
 });
+
+test("shutter waits for both video dimensions", async () => {
+  const {view, opened, log, element} = page();
+  opened[0].grant();
+  await view.ready;
+  const video = element.child;
+  for (const [width, height] of [[0, 480], [640, 0]]) {
+    video.videoWidth = width;
+    video.videoHeight = height;
+    view.command("shutter");
+    assert.equal(element.child, video);
+    assert.equal(opened[0].track.stopped, false);
+    assert.deepEqual(log.at(-1), ["phase", "live"]);
+  }
+  video.videoHeight = 480;
+  view.command("shutter");
+  assert.deepEqual(log.at(-1), ["phase", "review"]);
+  view.destroy();
+});

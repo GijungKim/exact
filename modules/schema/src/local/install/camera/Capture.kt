@@ -18,13 +18,12 @@ import android.view.TextureView
 import kotlin.math.max
 
 /** A single preview session. The camera thread owns the device, session and output surface. */
-internal class Capture(private val preview: TextureView, private val front: Boolean) : TextureView.SurfaceTextureListener {
+internal class Capture(private val preview: TextureView, private val front: Boolean) : Lens, TextureView.SurfaceTextureListener {
     private val main = Handler(Looper.getMainLooper())
     private val manager = preview.context.getSystemService(CameraManager::class.java)
     private val thread = HandlerThread("camera.preview").apply { start() }
     private val worker = Handler(thread.looper)
-    private var opened = false
-    private var onClosed: (() -> Unit)? = null
+    private val deviceClose = DeviceClose()
     private var camera: CameraDevice? = null
     private var session: CameraCaptureSession? = null
     private var surface: Surface? = null
@@ -36,7 +35,7 @@ internal class Capture(private val preview: TextureView, private val front: Bool
     private var notify: ((Boolean) -> Unit)? = null
     private val timeout = Runnable { notify?.invoke(false) }
 
-    fun start(result: (Boolean) -> Unit) {
+    override fun start(result: (Boolean) -> Unit) {
         notify = result
         main.postDelayed(timeout, 10_000)
         preview.surfaceTextureListener = this
@@ -66,7 +65,7 @@ internal class Capture(private val preview: TextureView, private val front: Bool
                     }
                 }
                 manager.openCamera(id, deviceEvents, worker)
-                opened = true
+                deviceClose.opening()
             }
         }
     }
@@ -94,14 +93,14 @@ internal class Capture(private val preview: TextureView, private val front: Bool
 
         override fun onDisconnected(device: CameraDevice) {
             device.close()
+            deviceClose.ended()
             main.post { notify?.invoke(false) }
         }
 
         override fun onError(device: CameraDevice, error: Int) = onDisconnected(device)
 
         override fun onClosed(device: CameraDevice) {
-            opened = false
-            if (!active) finishClose()
+            deviceClose.ended()
         }
     }
 
@@ -156,22 +155,20 @@ internal class Capture(private val preview: TextureView, private val front: Bool
         })
     }
 
-    private fun finishClose() {
-        onClosed?.let { main.post(it) }
-        thread.quitSafely()
-    }
-
-    fun close(completion: () -> Unit) {
+    override fun close(completion: () -> Unit) {
         notify = null
         main.removeCallbacks(timeout)
         preview.surfaceTextureListener = null
+        preview.visibility = TextureView.INVISIBLE
         worker.post {
             active = false
-            onClosed = completion
             session?.close()
             camera?.close()
             surface?.release()
-            if (!opened) finishClose()
+            deviceClose.await {
+                main.post(completion)
+                thread.quitSafely()
+            }
         }
     }
 }
