@@ -655,7 +655,13 @@ For example, a web app that takes photos and copies text includes these entries 
 }
 ```
 
-On iOS, Android, macOS and the web, import the [`Map` view](../../modules/PACKAGES.md#exactmaps) from `@exact/maps`. On iOS, Android and the web, import the [`barcode-scanner` view](../../modules/PACKAGES.md#exactbarcode-scanner) from `@exact/barcode-scanner`. On the web, import the [`shader` surface](../../modules/PACKAGES.md#exactshader) from `@exact/shader`. In a standalone macOS app without collections, import the [`Browser` view](../../modules/PACKAGES.md#exactwebview) from `@exact/webview`.
+Contract accepts these standard package views.
+
+- [`Map`](../../modules/PACKAGES.md#exactmaps) from `@exact/maps` on iOS, Android, macOS and the web.
+- [`barcode-scanner`](../../modules/PACKAGES.md#exactbarcode-scanner) from `@exact/barcode-scanner` on iOS, Android and the web.
+- [`pencil-interaction`](../../modules/PACKAGES.md#exactpencil) from `@exact/pencil` in standalone iOS apps without collections or Canvas drawers in `data/`.
+- [`shader`](../../modules/PACKAGES.md#exactshader) from `@exact/shader` on the web.
+- [`Browser`](../../modules/PACKAGES.md#exactwebview) from `@exact/webview` in standalone macOS apps without collections.
 
 Contract accepts these standard package streams.
 
