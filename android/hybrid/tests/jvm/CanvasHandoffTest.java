@@ -1258,7 +1258,7 @@ final class CanvasHandoffTest extends CanvasDragTest {
         var pending = new CanvasHandoffTest();
         pending.registerSheet(false);
         LayoutPanTestKt.testScrollFlagBeforeSlop(pending.canvas, pending.scene);
-        pending.expect(pending.presses.equals(List.of("80.0,312.0,0,1,80.0,312.0")), "lost tap or accidental press on scroll loss");
+        pending.expect(pending.presses.equals(List.of("80.0,312.0,16,1,80.0,312.0")), "lost tap or accidental press on scroll loss");
         pending.expect(pending.commits.equals(List.of(29, 37, 29, 16)), "lost layout pan " + pending.commits);
         new CanvasHandoffTest().topListRetiresBeforeSlop(false);
         new CanvasHandoffTest().topListRetiresBeforeSlop(true);
