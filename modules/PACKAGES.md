@@ -2102,6 +2102,31 @@ and use a matching provisioning profile. On Android, add Firebase, and on the
 web, set the public key, as described below. Request registration from a button
 press.
 
+In a standalone iOS app that calls `subscribePush`, a visible push requests a
+banner, list entry, sound and badge even while the app is open. The system
+applies the person's notification settings. To open a conversation on a tap,
+send its app path beside `aps` in the APNs payload.
+
+```json
+{ "aps": { "alert": "New message" }, "navigate": "/conversations/c1" }
+```
+
+The host also reads `body.navigate`. A tap uses the same routes as an outside
+link, including on a cold start. Without a path, a tap brings the app forward.
+
+If the open conversation already displays incoming messages, set
+`"quiet_push_when_shown": true` at the top level of `app.json`. The push stays
+quiet only when the active window that receives the tap shows the same path
+and query, including in a routed sheet or modal. A window with several
+sessions or an unrelated controller over the route keeps the alert. Query
+field order and the fragment make no difference. A trailing slash matters
+because the router matches path segments. Use a path of at most 2048 bytes
+without dot segments, even when percent encoded.
+
+Enabling this setting requires routes and a call to `subscribePush()`.
+Leave it off or set it to `false` on other hosts. Android still shows
+Firebase notifications in front. macOS lacks push registration.
+
 ```contract
 use PushSubscription, subscribePush, unsubscribePush from "@exact/notifications"
 
