@@ -96,9 +96,9 @@ final class WindowEncoder: WindowFrameConsumer {
     }
   }
 
-  func stop() async throws {
+  func stop(after worker: DispatchQueue = .global()) async throws {
     let result = await withCheckedContinuation { done in
-      DispatchQueue.global().async { [session, delivery] in
+      worker.async { [session, delivery] in
         let status = session.withLockUnchecked { current -> OSStatus in
           defer { current = nil }
           guard let current else { return noErr }
@@ -177,6 +177,7 @@ final class WindowEncoder: WindowFrameConsumer {
       let width = CGFloat(CVPixelBufferGetWidth(image))
       let height = CGFloat(CVPixelBufferGetHeight(image))
       let scale = min(width / rect.width, height / rect.height)
+      // Metal row zero maps to Core Image y = 0. Crop in texture coordinates before flipping.
       let fit = CGAffineTransform(translationX: width / 2, y: height / 2)
         .scaledBy(x: scale, y: -scale)
         .translatedBy(x: -rect.midX, y: -rect.midY)

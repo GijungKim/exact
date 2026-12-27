@@ -165,8 +165,9 @@ extension WindowEncoder {
     encoder.requestKeyFrame()
     source.send(23, to: encoder)
     precondition(encoder.dropped == 1)
-    source.send(24, to: encoder)
-    try await encoder.stop()
+    let worker = DispatchQueue(label: "window-capture.test")
+    worker.async { source.send(24, to: encoder) }
+    try await encoder.stop(after: worker)
     precondition(pool == nil && pooledImage == nil)
     source.send(25, to: encoder)
     try await encoder.stop()

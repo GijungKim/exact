@@ -470,9 +470,14 @@ can keep two frames. Releasing a kept frame frees its slot.
 
 Rename `macos/Encoder.swift.in` to `macos/Encoder.swift` in the installed
 module. Leaving the file as installed keeps the encoder out of the app.
-Supply a function `receive` that takes a `WindowEncoder.Sample` off the
-main actor. In `macos/Provider.swift`, add this inside `windowCapture`
-just before it creates `WindowFrames`.
+The encoder expects Rec. 709 pixels. In `macos/Provider.swift`, set
+`options.colorSpaceName = CGColorSpace.itur_709` in `WindowSize.configuration`
+so ScreenCaptureKit converts the display colors even on a Display P3 screen.
+
+Supply two functions for the recording. `receive(_ sample: WindowEncoder.Sample)`
+runs off the main actor. `finish(_ error: Error?)` closes the segment after
+the last sample or handles a failure. In `windowCapture`, replace the lines
+from `let frames =` up to, but excluding, `capture.choose()` with this code.
 
 ```swift
 let encoder: WindowEncoder
@@ -483,7 +488,21 @@ do {
   reader.finish()
   return
 }
-consumer = encoder
+let frames = WindowFrames(device: device, consumer: encoder, reader: reader)
+let capture = WindowSession(picker: picker, frames: frames)
+session = capture
+reader.onTermination = { [weak capture, weak frames, worker = frames.output] _ in
+  frames?.end("stopped")
+  Task { @MainActor in capture?.stop() }
+  Task {
+    do {
+      try await encoder.stop(after: worker)
+      finish(nil)
+    } catch {
+      finish(error)
+    }
+  }
+}
 ```
 
 `WindowEncoder` throws at startup if hardware HEVC is unavailable.
@@ -496,12 +515,13 @@ configuration in `format`. To start a segment, call
 `encoder.requestKeyFrame()` and wait for a sample marked `isKeyFrame`.
 The encoder calls `receive` on a serial queue. A frame stays in flight
 until `receive` returns. With eight in flight, the encoder drops the next
-frame. Each sample reports encoder drops in `dropped`, separate from
-capture's `skipped`.
+frame. A sample's `dropped` counts all encoder drops when VideoToolbox
+emits that sample. This can include a later frame. Capture reports
+`skipped` separately.
 
-In `reader.onTermination`, start a task that calls `try await encoder.stop()`
-and handles any error. Wait for it to finish before closing the segment.
-Stopping delivers pending samples and releases the encoder's buffers.
+`stop(after:)` runs behind the capture worker's last submission. It waits
+for pending samples to reach `receive` and releases the encoder's buffers.
+Let `receive` return before waiting for `finish`.
 
 ### Move the window and hold its shape
 

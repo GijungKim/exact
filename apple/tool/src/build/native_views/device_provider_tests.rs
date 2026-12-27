@@ -128,7 +128,28 @@ fn installed(check: impl Fn(&str, &Packages)) {
     let encoder = app.join("modules/window-capture/macos/Encoder.swift");
     let selected = macos(&plan, app).unwrap();
     assert!(!selected.providers[0].sources.contains(&encoder));
+    check("macos", &selected);
     fs::rename(encoder.with_extension("swift.in"), &encoder).unwrap();
+    let provider = encoder.with_file_name("Provider.swift");
+    let mut source = fs::read_to_string(&provider).unwrap();
+    let guide = fs::read_to_string(root().join("modules/AUTHORING.md")).unwrap();
+    let (_, section) = guide.split_once("### Encode the window on macOS").unwrap();
+    let (_, example) = section.split_once("```swift\n").unwrap();
+    let start = source.find("let frames =").unwrap();
+    let end = source.find("capture.choose()").unwrap();
+    source.replace_range(start..end, example.split_once("```").unwrap().0);
+    let color = section
+        .split('`')
+        .find(|s| s.starts_with("options.colorSpaceName ="))
+        .unwrap();
+    source.insert_str(
+        source.find("options.pixelFormat").unwrap(),
+        &format!("{color}\n"),
+    );
+    source.push_str(
+        "\nfunc receive(_ sample: WindowEncoder.Sample) {}\nfunc finish(_ error: Error?) {}\n",
+    );
+    fs::write(provider, source).unwrap();
     let selected = macos(&plan, app).unwrap();
     assert!(selected.providers[0].sources.contains(&encoder));
     check("macos", &selected);
@@ -497,15 +518,45 @@ fn seeded_window_capture_keeps_only_the_newest_waiting_frame() {
 }
 
 #[cfg(target_os = "macos")]
-#[test]
-fn window_capture_decodes_from_a_requested_keyframe_while_encoding_continues() {
+fn window_encoder_source() -> String {
     let files = local::install::files("window-capture").unwrap();
     let source = |name| &files.iter().find(|(path, _)| path == name).unwrap().1;
-    let frame = source("macos/Frame.swift");
-    let encoder = source("macos/Encoder.swift.in");
+    format!(
+        "{}\n{}",
+        source("macos/Frame.swift"),
+        source("macos/Encoder.swift.in")
+    )
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn window_capture_decodes_from_a_requested_keyframe_while_encoding_continues() {
     run_provider(
         include_str!("../../../tests/WindowEncoderTest.swift"),
-        &format!("{frame}\n{encoder}"),
+        &window_encoder_source(),
+    );
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn window_capture_refuses_an_encoder_without_hardware_acceleration() {
+    // Simulate a software encoder by querying a property the session sets to false.
+    let encoder = window_encoder_source().replace(
+        "kVTCompressionPropertyKey_UsingHardwareAcceleratedVideoEncoder",
+        "kVTCompressionPropertyKey_AllowFrameReordering",
+    );
+    run_provider(
+        r#"@main struct Main {
+  static func main() throws {
+    do {
+      _ = try WindowEncoder { _ in }
+      fatalError("accepted software encoding")
+    } catch let failure as WindowEncoder.Failure {
+      precondition(failure.status == kVTCouldNotFindVideoEncoderErr)
+    }
+  }
+}"#,
+        &encoder,
     );
 }
 
