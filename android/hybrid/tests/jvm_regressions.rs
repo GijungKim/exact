@@ -301,6 +301,7 @@ fn android_hybrid_kotlin_compiles_full_and_stub_and_passes_jvm_regressions() {
     gestures.push(root.join("android/hybrid/tests/jvm/ScrollClipTest.java"));
     gestures.push(root.join("android/hybrid/tests/jvm/ScrollZoomTest.java"));
     gestures.push(root.join("android/hybrid/tests/jvm/KeySurfaceTest.java"));
+    gestures.push(root.join("android/hybrid/tests/jvm/CanvasDragTest.java"));
     gestures.push(root.join("android/hybrid/tests/jvm/CanvasHandoffTest.java"));
     gestures.push(root.join("android/hybrid/tests/jvm/CanvasContactTest.java"));
     gestures.push(root.join("android/hybrid/tests/jvm/PressFeedbackTest.java"));
