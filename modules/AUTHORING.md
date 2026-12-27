@@ -461,9 +461,9 @@ The texture follows the window after its size stays the same for 100 ms.
   The result is `Ok(Some(kept))` after a GPU copy of the valid area,
   `Ok(None)` when both slots are full or an error if the copy fails.
 
-  For hardware HEVC on Windows, add `mod encoder;` beside `mod frame;` in
-  `rust/session.rs`. Define `fn receive(sample: encoder::Sample)` there
-  and replace the line that creates the probe in `capture` with
+  For hardware HEVC on Windows, set `default = ["hevc"]` under `[features]`
+  in the installed `rust/Cargo.toml`. In `rust/session.rs`, define
+  `fn receive(sample: encoder::Sample)` and replace the probe in `capture` with
 
   ```rust
   let mut consumer = encoder::WindowEncoder::start(&native, receive)?;
@@ -477,8 +477,9 @@ The texture follows the window after its size stays the same for 100 ms.
   `consumer.request_key_frame()` before lending a frame and wait for
   `is_key_frame`. Return promptly from `receive`. With eight frames in flight
   the encoder drops the next frame. Each sample reports encoder drops in
-  `dropped`, separate from capture's `skipped`. The capture worker calls
-  `finish` to drain pending samples and release the buffers. A custom Rust
+  `dropped`, separate from capture's `skipped`. The worker calls `finish`
+  to drain accepted frames even if capture failed. If the drain fails
+  after the window closes, the stream ends with `failed`. A custom Rust
   consumer returns `Result<()>` from both `consume` and `finish`.
 
 Finish reading before `consume` returns or hold a `KeptWindowFrame` until

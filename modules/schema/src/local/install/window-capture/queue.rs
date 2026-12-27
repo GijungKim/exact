@@ -67,7 +67,10 @@ impl<T> Queue<T> {
     }
 
     pub fn stop(&mut self, reason: &'static str) {
-        self.end.get_or_insert(reason);
+        // The consumer can still fail while draining after a window closes.
+        if self.end.is_none() || reason == "failed" {
+            self.end = Some(reason);
+        }
         self.pending = None;
     }
 

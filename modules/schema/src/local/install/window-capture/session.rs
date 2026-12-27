@@ -29,6 +29,8 @@ use windows::{
     },
 };
 
+#[cfg(feature = "hevc")]
+mod encoder;
 mod frame;
 mod picker;
 mod queue;
@@ -287,7 +289,7 @@ fn capture(
     let _ = item.RemoveClosed(close_token);
     let _ = session.Close();
     let _ = pool.Close();
-    result?;
+    // The inbox holds the capture error. Drain frames accepted before it.
     consumer.finish()
 }
 

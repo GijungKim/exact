@@ -9,6 +9,29 @@ use queue::{Next, Queue};
 use std::time::{Duration, Instant};
 
 #[test]
+fn only_the_hevc_consumer_needs_the_encoder_bindings() {
+    let files: std::collections::HashMap<_, _> = crate::local::install::files("window-capture")
+        .unwrap()
+        .into_iter()
+        .collect();
+    for file in ["rust/encoder.rs", "rust/nv12.rs"] {
+        assert!(files.contains_key(file), "{file}");
+    }
+    let manifest: toml::Table = files["rust/Cargo.toml"].parse().unwrap();
+    let windows = &manifest["target"]["cfg(windows)"]["dependencies"]["windows"];
+    let probe = windows["features"].as_array().unwrap();
+    for binding in ["Win32_Media_MediaFoundation", "Win32_System_Variant"] {
+        assert!(!probe.contains(&toml::Value::from(binding)), "{binding}");
+        let hevc = manifest["features"]["hevc"].as_array().unwrap();
+        assert!(hevc.contains(&toml::Value::from(format!("windows/{binding}"))));
+    }
+    assert!(manifest["features"]["default"]
+        .as_array()
+        .unwrap()
+        .is_empty());
+}
+
+#[test]
 fn seeded_a_slow_consumer_gets_the_newest_frame_until_the_window_closes() {
     let now = Instant::now();
     let size = (1920, 1080);
@@ -39,6 +62,15 @@ fn seeded_a_slow_consumer_gets_the_newest_frame_until_the_window_closes() {
     queue.stop("stopped");
     assert_eq!(queue.ended(), Some("window-closed"));
     assert!(matches!(queue.next(later), Next::End));
+}
+
+#[test]
+fn a_failed_drain_survives_the_window_closing() {
+    let mut queue = Queue::<()>::default();
+    queue.stop("window-closed");
+    queue.stop("failed");
+    queue.stop("stopped");
+    assert_eq!(queue.ended(), Some("failed"));
 }
 
 #[test]
