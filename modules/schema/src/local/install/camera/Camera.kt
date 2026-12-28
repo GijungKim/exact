@@ -64,6 +64,7 @@ private class Finder(private val activity: Activity, events: ExactNativeEvents) 
     override fun command(name: String, arguments: Map<String, Any?>) {
         when (name) {
             "shutter" -> feed.shutter {
+                // The bitmap leaves out the transform of the view, so the drawable applies it.
                 val pixels = preview.bitmap ?: return@shutter false
                 val crop = preview.getTransform(Matrix())
                 photo.setImageDrawable(object : BitmapDrawable(photo.resources, pixels) {
