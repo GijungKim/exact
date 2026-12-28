@@ -2184,7 +2184,7 @@ and [its native code](#approve-native-code-in-an-android-library) under
 resource names for conflicts across packages. Libraries can declare a
 `declare-styleable` of the same name, and the app gets one with the attributes
 of all.
-Files in `res/raw` can also have no extension or end in `.binarypb`.
+Files in `res/raw` and its qualified variants can also have no extension or end in `.binarypb` or `.glsl`.
 
 The builder collects the nonempty files `third_party_licenses.txt`,
 `LICENSE`, `LICENSE.txt`, `NOTICE` and `NOTICE.txt` at the root of an AAR
