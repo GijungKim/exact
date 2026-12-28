@@ -642,11 +642,6 @@ class ExactCanvasView(
         ) { id -> gestureTransform(id) }
     }
 
-    /** Whether a view behind the canvas shows [node]. */
-    internal fun isOverlayLeaf(node: SceneNode, wPx: Float, hPx: Float): Boolean =
-        (node.kind == KIND_VIDEO && !drawsVideo(node, wPx, hPx)) || (WEB_FRAMES && node.kind == KIND_FRAME) ||
-            (nativeViewsEnabled && node.kind == KIND_NATIVE_VIEW)
-
     private fun drawNode(
         canvas: Canvas,
         node: SceneNode,
@@ -816,10 +811,7 @@ class ExactCanvasView(
                 canvas.clipRect(0f, 0f, colClipWPx, hPx.coerceAtLeast(height.toFloat()))
             }
             if (gt.opacity < 0.999f && !isOverlayLeaf && !scene.backdrops.holds(scene, node.id)) {
-                if (!suppressVideoPunch) {
-                    if (hasVideoDescendant) invokePreLayerPunch(videoPreLayerPunch, canvas, node, wPx, hPx)
-                    if (hasNativeViewDescendant) invokePreLayerPunch(nativeViewPreLayerPunch, canvas, node, wPx, hPx)
-                }
+                if (!suppressVideoPunch) punchBeforeLayer(canvas, node, wPx, hPx, hasVideoDescendant, hasNativeViewDescendant)
                 primitives.saveLayer(canvas, scene, node, wPx, hPx, gt.opacity)
             }
         } else {
@@ -868,10 +860,7 @@ class ExactCanvasView(
         val hasNativeViewDescendant = nativeViewsEnabled && nativeViewAncestorCheck?.invoke(node.id) == true
         val opacity = if (EXIT_MOTION && scene.exits.records(node)) 1f else if (NODE_TRANSFORMS) gestureTransform(node.id).opacityOr(node.opacity) else node.opacity
         val alphaSave = if (opacity < 0.999f && !isOverlayLeaf && !scene.backdrops.holds(scene, node.id)) {
-            if (!suppressVideoPunch) {
-                if (hasVideoDescendant) invokePreLayerPunch(videoPreLayerPunch, canvas, node, wPx, hPx)
-                if (hasNativeViewDescendant) invokePreLayerPunch(nativeViewPreLayerPunch, canvas, node, wPx, hPx)
-            }
+            if (!suppressVideoPunch) punchBeforeLayer(canvas, node, wPx, hPx, hasVideoDescendant, hasNativeViewDescendant)
             if (opacity <= 0f) return
             primitives.saveLayer(canvas, scene, node, wPx, hPx, opacity)
         } else {
@@ -1054,16 +1043,6 @@ class ExactCanvasView(
                 suppressVideoPunch = suppressVideoPunch,
             )
         }
-    }
-
-    private fun invokePreLayerPunch(
-        punch: NativeViewPreLayerPunch?, canvas: Canvas, node: SceneNode, wPx: Float, hPx: Float,
-    ) {
-        if (!EXACT_HOLES_ENABLED || punch == null) return
-        punch(
-            canvas, node, wPx, hPx, density, height.toFloat(), gestures.hiddenReorderRowId, ::gestureTransform,
-            edges.holes(scene, activeScrollId, ::punchAhead),
-        )
     }
 
     override fun dispatchHoverEvent(event: MotionEvent): Boolean {
