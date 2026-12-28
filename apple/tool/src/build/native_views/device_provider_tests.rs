@@ -139,8 +139,10 @@ fn installed(check: impl Fn(&str, &Packages)) {
         panic!()
     };
     let encoder = app.join("modules/window-capture/macos/Encoder.swift");
+    let audio = encoder.with_file_name("Audio.swift");
     let selected = macos(&plan, app).unwrap();
     assert!(!selected.providers[0].sources.contains(&encoder));
+    assert!(!selected.providers[0].sources.contains(&audio));
     check("macos", &selected);
     fs::rename(encoder.with_extension("swift.in"), &encoder).unwrap();
     let provider = encoder.with_file_name("Provider.swift");
@@ -162,9 +164,42 @@ fn installed(check: impl Fn(&str, &Packages)) {
     source.push_str(
         "\nfunc receive(_ sample: WindowEncoder.Sample) {}\nfunc finish(_ error: Error?) {}\n",
     );
-    fs::write(provider, source).unwrap();
+    fs::write(&provider, &source).unwrap();
     let selected = macos(&plan, app).unwrap();
     assert!(selected.providers[0].sources.contains(&encoder));
+    assert!(!selected.providers[0].sources.contains(&audio));
+    check("macos", &selected);
+
+    fs::rename(audio.with_extension("swift.in"), &audio).unwrap();
+    let guide = window_audio_guide(&guide);
+    let schema = app.join("modules/window-capture/module.contract");
+    let mut contract = fs::read_to_string(&schema).unwrap();
+    let scope = guide
+        .split('`')
+        .find(|s| s.starts_with("enum WindowAudioScope ="))
+        .unwrap();
+    let read = guide
+        .split('`')
+        .find(|s| s.starts_with("read windowAudioScope("))
+        .unwrap();
+    contract.insert_str(0, &format!("{scope}\n"));
+    contract.push_str(&format!("\n  {read}\n"));
+    fs::write(schema, contract).unwrap();
+    let (_, example) = guide.split_once("```contract\n").unwrap();
+    fs::write(&entry, example.split_once("```").unwrap().0).unwrap();
+    let source = with_window_audio(source, guide);
+    fs::write(
+        provider,
+        format!("{source}\nfunc receiveAudio(_ sample: WindowAudio.Sample) {{}}\n"),
+    )
+    .unwrap();
+    let contract::PortCompiled::Ordinary(plan, _) =
+        contract::compile_path_ported_for_target(&entry, "macos").unwrap()
+    else {
+        panic!()
+    };
+    let selected = macos(&plan, app).unwrap();
+    assert!(selected.providers[0].sources.contains(&audio));
     check("macos", &selected);
 }
 
@@ -657,6 +692,61 @@ fn seeded_window_capture_keeps_only_the_newest_waiting_frame() {
     let fixture = include_str!("../../../tests/WindowCaptureTest.swift");
     let provider = provider_source("window-capture");
     run_provider(fixture, &format!("{frame}\n{provider}"));
+}
+
+#[cfg(target_os = "macos")]
+fn window_audio_guide(guide: &str) -> &str {
+    let (_, section) = guide.split_once("### Include app audio on macOS").unwrap();
+    section.split("\n### ").next().unwrap()
+}
+
+#[cfg(target_os = "macos")]
+fn with_window_audio(mut provider: String, section: &str) -> String {
+    let mut swift = section
+        .split("```swift\n")
+        .skip(1)
+        .map(|block| block.split_once("```").unwrap().0);
+    let enabled = section
+        .split('`')
+        .find(|s| s.starts_with("options.capturesAudio ="))
+        .unwrap();
+    provider = provider.replace("options.capturesAudio = false", enabled);
+    for before in [
+        "  private let frames: WindowFrames",
+        "      try await stream.startCapture()",
+        "    return code ==",
+    ] {
+        let at = provider
+            .find(before)
+            .unwrap_or_else(|| panic!("missing insertion point for window audio: {before}"));
+        provider.insert_str(at, swift.next().unwrap());
+    }
+    assert!(swift.next().is_none());
+    provider
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn window_capture_keeps_app_audio_on_the_video_clock() {
+    let (shared, _) = include_str!("../../../tests/WindowCaptureTest.swift")
+        .split_once("@main")
+        .unwrap();
+    let fixture = include_str!("../../../tests/WindowAudioTest.swift");
+    let files = local::install::files("window-capture").unwrap();
+    let source = |name| &files.iter().find(|(path, _)| path == name).unwrap().1;
+    let frame = source("macos/Frame.swift");
+    let audio = source("macos/Audio.swift.in")
+        .replace("import ExactAppModules", "")
+        .replace("import ExactModules", "");
+    let guide = fs::read_to_string(root().join("modules/AUTHORING.md")).unwrap();
+    let provider = with_window_audio(
+        provider_source("window-capture"),
+        window_audio_guide(&guide),
+    );
+    run_provider(
+        &format!("{shared}\n{fixture}"),
+        &format!("{frame}\n{audio}\n{provider}"),
+    );
 }
 
 #[cfg(target_os = "macos")]
