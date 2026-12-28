@@ -141,8 +141,9 @@ impl SwiftHooks {
             chrome && !menus => ["@MainActor @inline(__always) func barMenu(_ host: SessionView, _ id: UInt32, _ item: UIBarButtonItem) -> UIMenu? { nil }\n@MainActor @inline(__always) func barMenuFlag(_ host: SessionView, _ id: UInt32) -> UInt32 { 0 }\n"];
             menus => ["@MainActor @inline(__always) func menuHitHook(_ view: UIView, _ hit: UIView?) -> UIView? { menuHit(view, hit) }\n"];
             menus && self.scroll_touch => ["extension ControlMenuButton: SceneTapTarget {}\n"];
-            menus && self.images => [include_str!("../../../swift/MenuSymbol.swift")];
-            menus && !self.images => ["@MainActor func menuSymbol(_ host: SessionView, _ scene: Snapshot, _ id: UInt32, render: Bool) -> (key: String?, image: UIImage?) { (nil, nil) }\n"];
+            menus => [include_str!("../../../scene/MenuLabels.swift")];
+            menus && self.images => [include_str!("../../../scene/MenuImage.swift"), include_str!("../../../swift/MenuSymbol.swift")];
+            menus && !self.images => ["@MainActor func menuSymbol(_ host: SessionView, _ scene: Snapshot, _ id: UInt32, render: Bool) -> (key: String?, image: UIImage?, alternative: String) { (nil, nil, \"\") }\n@inline(__always) func preferMenuImage(_ item: UIMenuElement) {}\n"];
             !menus => ["@inline(__always) func bindButtonMenu(_ host: SessionView, _ view: UIView, _ node: ExactSceneNode?) {}\n@inline(__always) func refreshButtonMenus(_ host: SessionView) {}\n"];
             menus && contexts && !self.hrefs => ["extension Snapshot { @inline(__always) func hrefValue(_ id: UInt32) -> String { \"\" } }\n"];
             !(menus && contexts) => ["@inline(__always) func bindLinkMenu(_ host: SessionView, _ view: UIView, _ node: ExactSceneNode?) {}\n"];
