@@ -330,6 +330,9 @@ pub enum FieldAction {
         inside: bool,
         ratio: f64,
     },
+    /// An element has another size, which the engine reads from its layout.
+    #[cfg(feature = "intersect-input")]
+    Resize,
 }
 
 /// The part of a paragraph that is selected. An empty one has no text and no lines.
