@@ -13,11 +13,17 @@ pub(super) struct Adapter {
     pub physical: vk::PhysicalDevice,
     pub family: u32,
     pub present_fences: bool,
+    /// Whether the driver orders the work of all devices by the priorities of their queues.
+    pub priorities: bool,
+    /// Whether the queue that is opened lets the work of other devices go first.
+    pub yields: bool,
     #[cfg(all(test, feature = "surface-tests"))]
     pub fixed_fifo: bool,
     pub properties: vk::PhysicalDeviceProperties,
     pub driver_id: Option<vk::DriverId>,
     pub profile: Profile,
+    pub sampled_indexing: bool,
+    pub extended_storage: bool,
     pub max_buffer_size: u64,
     #[cfg(all(test, feature = "corpus"))]
     pub driver: vk::PhysicalDeviceDriverProperties<'static>,
@@ -107,6 +113,10 @@ impl Adapter {
             let mut maintenance1 = vk::PhysicalDeviceSwapchainMaintenance1FeaturesEXT::default();
             let mut features = Features::default();
             let mut query = vk::PhysicalDeviceFeatures2::default();
+            let mut indexing = vk::PhysicalDeviceDescriptorIndexingFeatures::default();
+            if api >= vk::API_VERSION_1_2 || has(ext::descriptor_indexing::NAME) {
+                query = query.push_next(&mut indexing);
+            }
             if api >= vk::API_VERSION_1_3 || has(khr::dynamic_rendering::NAME) {
                 query = query.push_next(&mut features.rendering);
             }
@@ -158,7 +168,10 @@ impl Adapter {
             let mut maintenance3 = vk::PhysicalDeviceMaintenance3Properties::default();
             let mut maintenance4 = vk::PhysicalDeviceMaintenance4Properties::default();
             let mut about = vk::PhysicalDeviceDriverProperties::default();
-            let mut chain = vk::PhysicalDeviceProperties2::default().push_next(&mut maintenance3);
+            let mut subgroups = vk::PhysicalDeviceSubgroupProperties::default();
+            let mut chain = vk::PhysicalDeviceProperties2::default()
+                .push_next(&mut maintenance3)
+                .push_next(&mut subgroups);
             if api >= vk::API_VERSION_1_3 {
                 chain = chain.push_next(&mut maintenance4);
             }
@@ -170,6 +183,7 @@ impl Adapter {
                 chain = chain.push_next(&mut about);
             }
             driver.get_physical_device_properties2(physical, &mut chain);
+            profile.compute_subgroups = compute_subgroups(&subgroups);
             let max_buffer_size = if api >= vk::API_VERSION_1_3 {
                 maintenance4.max_buffer_size
             } else {
@@ -212,8 +226,13 @@ impl Adapter {
                 properties,
                 driver_id: (about.driver_id.as_raw() != 0).then_some(about.driver_id),
                 profile,
+                extended_storage: features.core.shader_storage_image_extended_formats != 0,
+                sampled_indexing: indexing.shader_sampled_image_array_non_uniform_indexing != 0
+                    && features.core.shader_sampled_image_array_dynamic_indexing != 0,
                 max_buffer_size,
                 present_fences,
+                priorities: has(ext::global_priority::NAME),
+                yields: false,
                 #[cfg(all(test, feature = "surface-tests"))]
                 fixed_fifo,
                 #[cfg(all(test, feature = "corpus"))]
@@ -232,13 +251,15 @@ impl Adapter {
         instance: &Instance,
         requested: Capabilities,
         #[cfg(feature = "runtime-creation")] provider: Option<&dyn VulkanProvider>,
-    ) -> std::result::Result<(ash::Device, vk::Queue), String> {
+    ) -> std::result::Result<(ash::Device, vk::Queue, bool), String> {
         let p = self.profile;
         debug_assert!(p.grant(requested).is_ok(), "granted before ranking");
         let priorities = [1.0];
-        let queues = [vk::DeviceQueueCreateInfo::default()
+        let mut queue = vk::DeviceQueueCreateInfo::default()
             .queue_family_index(self.family)
-            .queue_priorities(&priorities)];
+            .queue_priorities(&priorities);
+        let mut low = vk::DeviceQueueGlobalPriorityCreateInfoKHR::default()
+            .global_priority(vk::QueueGlobalPriorityKHR::LOW);
         let mut rendering =
             vk::PhysicalDeviceDynamicRenderingFeatures::default().dynamic_rendering(true);
         let mut sync = vk::PhysicalDeviceSynchronization2Features::default().synchronization2(true);
@@ -256,6 +277,34 @@ impl Adapter {
             .storage_buffer16_bit_access(true)
             .uniform_and_storage_buffer16_bit_access(true);
         let mut extensions = p.extensions::<M>();
+        let program = instance
+            .program
+            .filter(|_| mesh_pipeline::supported(instance, self));
+        let indexed = program
+            .and_then(|p| p.storage)
+            .and_then(|s| s.array)
+            .is_some();
+        let mut mesh = vk::PhysicalDeviceMeshShaderFeaturesEXT::default()
+            .mesh_shader(true)
+            .task_shader(program.is_some_and(|p| p.task.is_some()));
+        if program.is_some() {
+            extensions.push(ext::mesh_shader::NAME.as_ptr());
+        }
+        let mut indexing = vk::PhysicalDeviceDescriptorIndexingFeatures::default()
+            .shader_sampled_image_array_non_uniform_indexing(self.sampled_indexing)
+            .shader_storage_buffer_array_non_uniform_indexing(indexed);
+        if self.sampled_indexing && p.api_version < vk::API_VERSION_1_2 {
+            extensions.push(ext::descriptor_indexing::NAME.as_ptr());
+        }
+        let counted = requested.has(Capability::MultiDrawIndirectCount);
+        if counted {
+            extensions.push(khr::draw_indirect_count::NAME.as_ptr());
+        }
+        if self.yields {
+            queue = queue.push_next(&mut low);
+            extensions.push(ext::global_priority::NAME.as_ptr());
+        }
+        let queues = [queue];
         let enable_f16 = requested.has(Capability::ShaderF16);
         if enable_f16 && p.api_version < vk::API_VERSION_1_2 {
             extensions.push(khr::shader_float16_int8::NAME.as_ptr());
@@ -271,7 +320,10 @@ impl Adapter {
         }
         let features = vk::PhysicalDeviceFeatures::default()
             .robust_buffer_access(true)
+            .shader_sampled_image_array_dynamic_indexing(self.sampled_indexing)
+            .shader_storage_image_extended_formats(self.extended_storage)
             .independent_blend(p.independent_blend)
+            .multi_draw_indirect(counted)
             .draw_indirect_first_instance(p.indirect_first_instance)
             .sampler_anisotropy(p.sampler_anisotropy)
             .full_draw_index_uint32(p.full_draw_index)
@@ -301,6 +353,12 @@ impl Adapter {
             .queue_create_infos(&queues)
             .enabled_extension_names(&extensions)
             .enabled_features(&features);
+        if program.is_some() {
+            info = info.push_next(&mut mesh);
+        }
+        if self.sampled_indexing || indexed {
+            info = info.push_next(&mut indexing);
+        }
         // Vulkan 1.3 requires every device to support `robustImageAccess`.
         #[cfg(test)]
         if matched.features && p.api_version >= vk::API_VERSION_1_3 {
@@ -365,7 +423,7 @@ impl Adapter {
             };
             let raw = create()?;
             let queue = raw.get_device_queue(self.family, 0);
-            (raw, queue)
+            (raw, queue, program.is_some())
         };
         if p.feedback == Path::Extension
             && let Ok(mut log) = instance.diagnostics.lock()
@@ -447,4 +505,35 @@ impl Extensions {
                 .then(|| khr::maintenance5::Device::new(instance, device)),
         }
     }
+}
+
+// A single portable compute profile covers all subgroup capabilities the
+// SPIR-V bake admits. No fixed width or subgroup size control is implied.
+fn compute_subgroups(properties: &vk::PhysicalDeviceSubgroupProperties<'_>) -> bool {
+    use vk::SubgroupFeatureFlags as Ops;
+    properties
+        .supported_stages
+        .contains(vk::ShaderStageFlags::COMPUTE)
+        && properties.supported_operations.contains(
+            Ops::BASIC
+                | Ops::VOTE
+                | Ops::ARITHMETIC
+                | Ops::BALLOT
+                | Ops::SHUFFLE
+                | Ops::SHUFFLE_RELATIVE,
+        )
+}
+
+#[test]
+fn compute_subgroups_require_the_whole_profile_in_compute() {
+    let mut p = vk::PhysicalDeviceSubgroupProperties {
+        supported_operations: vk::SubgroupFeatureFlags::from_raw(63),
+        supported_stages: vk::ShaderStageFlags::FRAGMENT,
+        ..Default::default()
+    };
+    assert!(!compute_subgroups(&p));
+    p.supported_stages = vk::ShaderStageFlags::COMPUTE;
+    assert!(compute_subgroups(&p));
+    p.supported_operations &= !vk::SubgroupFeatureFlags::ARITHMETIC;
+    assert!(!compute_subgroups(&p));
 }

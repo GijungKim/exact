@@ -321,6 +321,7 @@ fn build_at(
         paths::admit_hatches(&owner, &sdk)?;
         let fold_env = owner.select_geometry(&plan, is_resident, dynamic_core, canvas);
         owner.scroll_drag_end |= reloadable && !canvas && origin.is_none();
+        owner.snap_changes |= reloadable && !canvas && origin.is_none();
         owner.scroll_drag_start |= owner.scroll_drag_end;
         owner.element_scroll = (owner.element_scroll || reloadable) && !canvas && origin.is_none();
         hooks.viewport =
@@ -348,6 +349,11 @@ fn build_at(
             let color = enabled(selection::color_differentiation);
             sources.swift(color, "swift/ColorDifferentiation");
             sources.swift(enabled(selection::show_borders), "swift/VisibleBorders");
+            sources.sdk_swift(
+                own.config.uikit.resource_usage,
+                "resource-usage/ResourceUsage",
+                &sdk,
+            )?;
             sources.push(fold_sdk_source(&sdk)?);
         }
         own.config.uikit.leading_titles =
@@ -386,7 +392,7 @@ fn build_at(
         own.config.share_results = commands.share_results;
         own.config.share_html = commands.share_html;
         own.config.share_preview = commands.share_preview;
-        own.config.uikit.show_picker = commands.show_picker;
+        own.config.show_picker = commands.show_picker;
         own.config.motion_transaction = enabled(exact_core_plan::uses_motion_transaction);
         own.config.reveal_results = commands.reveal_results || commands.selection_results;
         own.config.text_ranges = commands.text_ranges;
@@ -718,6 +724,7 @@ fn build_at(
             development,
             dynamic_core,
         );
+        own.config.uikit.sheet_stops = hooks.sheet_stops;
         own.config.uikit.activities &= declares_activities;
         let worker_engine = hooks.worker_engine_enabled(
             app_dir,
@@ -805,6 +812,10 @@ fn build_at(
         hooks.emit_field_strings(companion, &mut header, &mut registry);
         if own.config.text_language {
             text_language::emit(companion, &mut header, &mut registry);
+        }
+        if own.config.scroll_clip {
+            scroll_clip::emit(companion, &mut header, &mut registry);
+            sources.swift(true, "clip/ScrollPaint");
         }
         text_size_limit::emit(&hooks, companion, &mut header, &mut registry);
         registry += frame_health;
@@ -1017,6 +1028,8 @@ fn build_at(
         let character = reloadable || plan.names_character();
         swift_link::context_sources(&mut sources, &hooks, character, own.is_tier2());
         hooks.add_field_checks(&mut sources, commands.selection_results);
+        let large = scroll && hooks.viewport && enabled(selection::large_titles);
+        sources.swift(large, "swift/LargeTitle");
         sources.swift(hooks.scroll_touch, "swift/ScrollTouch");
         sources.swift(hooks.scroll_touch && hooks.button, "swift/ScrollButton");
         sources.swift(hooks.group_opacity, "shadow/GroupOpacity");

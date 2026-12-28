@@ -30,7 +30,7 @@ source me() -> Profile:
 
 Read `exactAccount()` in a resource named `account` and gate the `me()` resource on `account.state == "signed-in"`. The manifest alone leaves requests anonymous. Send writes to the same backend using a declared source and mutation. The web publisher refuses a `{secret:…}` source header.
 
-All routes in a live, whole document share the session. A routed account page keeps drafts in memory and refuses `persist`. Use the [login middleware](tests/auth-cookie/login.mjs) on every source on the account origin and both account POSTs. It checks the reserved `Exact-Login` header against the cookie before calling the API and confirms the same login on every accepted answer. Follow the [backend contract](../contract/reference/APP-JSON.md#web-cookie-sessions) even on pages without routes. See the [account manifest](tests/auth-cookie/app.json), [Contract reads and writes](tests/auth-cookie/app.contract) and [two-route example](tests/auth-cookie/routed.contract).
+All routes in a live, whole document share the session. A routed account page keeps drafts in memory and refuses `persist` and `restore`. Use the [login middleware](tests/auth-cookie/login.mjs) on every source on the account origin and both account POSTs. It checks the reserved `Exact-Login` header against the cookie before calling the API and confirms the same login on every accepted answer. Follow the [backend contract](../contract/reference/APP-JSON.md#web-cookie-sessions) even on pages without routes. See the [account manifest](tests/auth-cookie/app.json), [Contract reads and writes](tests/auth-cookie/app.contract) and [two-route example](tests/auth-cookie/routed.contract).
 
 Until the session check commits, Exact holds declared HTTP and app source reads and refuses sends. A login change clears their answers and discards late replies. A confirmed signed-out visitor can still run public sources.
 
@@ -200,6 +200,17 @@ A browser opens its share sheet only [shortly after a press](https://developer.m
 
 `canShareFiles` is true where the browser shares a text file. It can still refuse another type or a large file. When it does, nothing opens and the console says why.
 
+### Show a file
+
+`showFile("app:/data/7", title="Report")` asks the same `shareFiles` for one `File`. The `type` of the `File` decides where it goes:
+
+- PDF, plain text, PNG, JPEG, GIF, WebP, AVIF, BMP, audio and video open in a new tab.
+- HTML, SVG, XML and every other type are saved as a download. In a tab they could run scripts as your site.
+
+`title=` names a download. Exact adds the extension of the `File` if the title lacks it. Without a title, the download has the `name` of the `File`.
+
+Call `showFile` directly from a press and have the file ready, as above. If the press has expired when the file arrives, or the browser blocks the tab, the file is saved instead.
+
 ### Offline data on the web
 
 This section covers the app's data. The site itself opens without a connection with [`"host": {"web": {"offline": true}}`](REFERENCE.md#open-without-a-connection) in `app.json`.
@@ -209,8 +220,8 @@ Run `exact check web app.contract --json` in the app directory before porting a 
 | Target | [Local fixture](../apps/notes/fixtures/local/app.contract) (local rows) | [Notes release](../apps/notes/release/app.contract) (account rows) |
 | --- | --- | --- |
 | Static web | Refused | Refused |
-| Android | Refused | Refused |
-| iOS | Qualification build only | Admitted by the account build |
+| Android | Admitted by the native host | Refused |
+| iOS | Admitted by the standalone build | Admitted by the account build |
 | macOS | Admitted by the native host | Admitted by the account build (unverified for distribution) |
 | Linux | Admitted by the native host | Admitted by the account build |
 | Windows | Refused | Refused |
@@ -219,7 +230,7 @@ A static web build cannot open a collection. Both `exact check web` and `exact -
 
 For a small preference or draft, declare a root slot such as `state draft = "" persist`. The page keeps it in localStorage under `app.id` and the state's name, so a later publication on the same origin still reads it. If the saved value no longer fits the state's type, the state starts from its declared value. Any change to the fields of a saved record does this. Renaming the state or changing `app.id` also starts it again. The JSON save limit is 65,536 UTF-16 code units.
 
-List a state in `web_settings.slots` to import a value from an older key, share it with another app on the origin or start it again with a new `version`. To keep a choice in the current tab across reloads, use `"draft": {"scope": "window"}`. This reads and writes sessionStorage. Listing a state gives it a new key, so its earlier value stays behind. Each listed value must fit in 16 KiB of UTF-8 JSON. Both forms support scalars, optional scalars and scalar lists.
+List a state in `web_settings.slots` to import a value from an older key, share it with another app on the origin or start it again with a new `version`. To keep a choice in the current tab across reloads, declare the state with [`restore`](../docs/site/pages/data.md#keep-a-value-with-its-window) instead of listing it. A listed `persist` state can do the same with `"draft": {"scope": "window"}`, for example to import an older sessionStorage key. Listing a state gives it a new key, so its earlier value stays behind. Each listed value must fit in 16 KiB of UTF-8 JSON. Both forms support scalars, optional scalars and scalar lists.
 
 Open tabs that share a localStorage key pick up each other's changes without reloading. Removing the key or clearing localStorage restores the default each other tab evaluated when it opened. `forget draft` in an action removes the key and evaluates the default again in this tab. If the slot has `from` entries, the page then also keeps an empty value under its key with `:import` added, so that the next start does not import the older value again. Invalid values leave the current setting alone. A page saves only values that differ from what it loaded, last saved or received from another tab. When a value is over its limit or the browser refuses it, the last saved value stays and a console warning names the key. The page retries a failed save on its next accepted turn. If the browser refuses to remove a key during `forget`, the page tries to save the declared default over the old value on the next accepted turn.
 
@@ -552,6 +563,15 @@ component App:
 Each shortcut or menu action swaps the block containing the caret or selection with one neighbor. Lists, quotes and fenced code move whole. The selection follows the block, and one Undo restores the previous text. Nothing moves during composition, across multiple selected blocks, on a blank separator or past either end of the document.
 
 On iOS and macOS every `format` command edits the native text area, and VoiceOver hears which block a move passed or why nothing moved. On both, a result longer than `maxlength` leaves the field unchanged. If a block move does not fit, only iOS announces that the limit stopped it.
+
+In a standalone Android app, the field styles headings, bold, italic, code, strikethrough, links and quotes, and shows the Markdown marks in paler ink. Each `format` command that changes the text is one step of Undo. A block moves only in the field that has the focus, and TalkBack hears which block it passed.
+
+On Android, a command that does not apply, or whose result is longer than `maxlength`, leaves the text unchanged and writes the reason to the log. Unless it moves a block, such a command can still give the field the focus.
+
+`exact check android` refuses `format` in an app where no `textarea` can have `markup="markdown"`. It also refuses these on a Markdown `textarea`:
+
+- `-exact-block-handles=true`. Remove it, and call `format` with `"moveBlockUp"` or `"moveBlockDown"` instead.
+- `atoms` and `atomFaces`. Remove both to keep the Markdown styles, or remove `markup` to keep the pills of `prefix` tokens. [Atoms](../docs/site/pages/contract-grammar.md#atoms) lists the other limits.
 
 With `-exact-block-handles=true` on iOS and macOS, VoiceOver offers both moves as actions, and the menu of the text has a Move Block submenu. macOS also shows the handle at the left of the text, with the same menu and drag as on the web. It keeps 28 points free for it. If the field has `field-sizing="content"`, set that padding yourself. iOS shows no handle.
 
