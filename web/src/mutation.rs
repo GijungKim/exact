@@ -520,6 +520,7 @@ pub(crate) fn script(
         shares: crate::commands::sends_share(plan),
         ranges: crate::text_ranges::commits(plan),
         timeouts: plan.has_timeouts(),
+        pictures: plan.has_pictures(),
         split_reads: &split_reads,
     };
     if transport.mutations {
@@ -590,7 +591,11 @@ pub(crate) fn script(
             late,
             (instances && instance_slots.snapshot(plan)).then_some(&instance_slots),
         )?;
-        let template = plan.facts.replies.transport(plan, template, launch)?;
+        let mut template = plan.facts.replies.transport(plan, template, launch)?;
+        if transport.pictures {
+            template.before("function release(){", include_str!("pictures.js"))?;
+            template.after("function release(){", "dropPictures();")?;
+        }
         let mut runtime = transaction_with_requests(
             &template,
             local,
