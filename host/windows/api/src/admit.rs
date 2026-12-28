@@ -360,7 +360,7 @@ const STATUS: &[PropId] = {
 
 /// The control types that the host draws and operates.
 const CONTROLS: &[&str] = &[
-    "button", "submit", "progress", "checkbox", "switch", "range", "select",
+    "button", "submit", "progress", "checkbox", "radio", "switch", "range", "select",
 ];
 
 /// The single-line fields. Each edits plain text and differs in its keyboard.
@@ -693,6 +693,12 @@ impl Report<'_> {
                 if place.is_none() {
                     self.refuse(PLACE.into(), Some(site));
                 }
+                continue;
+            }
+            if binding.is_prop(PropId::Name)
+                && kind == NodeType::Control
+                && literal(self.plan, node, PropId::Type) == Some("radio")
+            {
                 continue;
             }
             // The compiler marks an option with two texts by its rows.
