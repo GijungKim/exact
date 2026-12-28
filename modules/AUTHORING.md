@@ -572,6 +572,8 @@ or capture is suspended. A still picture leaves the count alone.
 When capture ends, `reason` is `cancelled`, `window-closed`,
 `stopped`, `invalid-selection`, `failed` or `unsupported`. Another start while
 the picker or capture is open ends with `busy`.
+If you [include app audio on Windows](#include-app-audio-on-windows),
+the stream can also end with `audio-unavailable`.
 
 Replace `FrameProbe` with your own `WindowFrameConsumer` in the installed
 module. One worker calls `consume` serially off the UI thread. It lends
@@ -618,6 +620,39 @@ The texture follows the window after its size stays the same for 100 ms.
 Finish reading before `consume` returns or hold a `KeptWindowFrame` until
 the GPU or encoder finishes, even across a resize or stop. Each session
 can keep two frames. Releasing a kept frame frees its slot.
+
+### Include app audio on Windows
+
+In the installed `rust/Cargo.toml`, set `default = ["audio"]` under
+`[features]`, or `default = ["audio", "hevc"]` to also use the encoder.
+In `module.contract`, put
+`enum WindowAudioScope = "application" | "process-tree"` above `module:`
+and `read windowAudioScope() -> WindowAudioScope` under it.
+
+Read `windowAudioScope()` before opening the picker so you can explain
+what the person will share. Windows returns `"process-tree"`. Sound can
+come from any window of the selected process and from its children.
+The other scope, `"application"`, covers all windows of the selected app.
+
+The installed probe reports the first audio packet. In `rust/session.rs`,
+replace `audio::probe()` with `receive_audio` and define
+`fn receive_audio(sample: audio::Sample<'_>)`. A separate worker calls it
+serially. Return promptly. Copy any samples you need after the call.
+
+- `audio::Frames::Pcm(frames)` borrows stereo pairs of signed 16-bit
+  samples at 48 kHz. `audio::Frames::Silence(n)` represents `n` silent pairs.
+- Compare `sample.capture_time` with `frame.capture_time.Duration`. Both
+  count 100 ns ticks from the system performance counter. The audio time
+  is for the first pair. Resizing keeps the clock and sound continues
+  when the picture is `paused`.
+- `sample.discontinuity` marks a gap. The worker skips packets with
+  unreliable timestamps and marks the next one. The app handles gaps,
+  mixing, encoding and files.
+
+Closing the `windowCapture` stream stops both workers. If Windows cannot
+capture the selected [process tree](https://learn.microsoft.com/en-us/samples/microsoft/windows-classic-samples/applicationloopbackaudio-sample/),
+the stream ends with `audio-unavailable`. A quiet source is valid. The
+worker never opens a system-wide loopback stream or a microphone.
 
 ### Encode the window on macOS
 
