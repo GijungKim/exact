@@ -770,7 +770,7 @@ fn photo_provider() {
         if failure.is_empty() {
             assert_eq!(result.unwrap(), probe.checks);
         } else {
-            let error = result.unwrap_err();
+            let error = result.expect_err(&format!("seed {tag} passed"));
             assert!(error.contains(failure), "{error}");
         }
     }

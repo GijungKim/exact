@@ -131,6 +131,7 @@ struct PhotoProbe {
     try Data([3]).write(to: video)
     let next = try? await pick(4, generation: 2)
     checks.that(next?.count == 2, "new generation")
+    module.probe.dismissed = false
     module.probe.retire = true
     _ = try? await pick(5, generation: 2)
     checks.that(module.probe.dismissed, "late presentation")
