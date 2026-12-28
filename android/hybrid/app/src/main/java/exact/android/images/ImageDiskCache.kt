@@ -214,8 +214,8 @@ class ImageDiskCache(
         }
         if (total <= maxBytes) return
         val target = (maxBytes / 5L) * 4L + ((maxBytes % 5L) * 4L) / 5L
-        files.sortWith(compareBy<File> { it.lastModified() }.thenBy { it.name })
-        for (f in files) {
+        val dated = files.map { it to it.lastModified() }
+        for ((f, _) in dated.sortedWith(compareBy({ it.second }, { it.first.name }))) {
             if (total <= target) break
             val len = f.length().coerceAtLeast(0L)
             if (f.delete()) {
