@@ -1141,17 +1141,23 @@ An option cannot hold another option directly (`syntax-nested-optional`, `type-o
 
 `book with { rating: 5 }` copies a record and changes the fields you name. The braces need at least one field (`syntax-record-empty-update`), and each uses `:` (`syntax-record-field-colon`).
 
-On a file input, `accept=".zip"` or `accept="application/zip"` filters that picker without registering the app to open ZIP files. Separate extensions, MIME types and the wildcards `image/*`, `audio/*` and `video/*` with commas. Omit `accept`, leave it empty or write `*/*` for any file. iOS and macOS skip types they cannot resolve and list them once in the development log. If none resolve, the picker offers every file. Check the contents before importing.
+On a file input, `accept=".zip"` or `accept="application/zip"` filters that picker without registering the app to open ZIP files. Separate extensions, MIME types and the wildcards `image/*`, `audio/*` and `video/*` with commas. Omit `accept`, leave it empty or write `*/*` for any file. The compiler checks a literal list. iOS and macOS skip types they cannot resolve and list them once in the development log. If none resolve, the picker offers every file. Check the contents before importing.
+
+On the web and Linux, `accept` also takes an expression, such as `accept=kinds`. The host reads it each time the picker opens. A list that only joins literals, such as `accept=("." + "zip")`, counts as a literal on every host. It ignores an entry that it cannot read and names it in the development log. Prefer a literal where the list never changes, because the compiler then finds a mistake in it.
+
+On the web and Linux, `input type="file" webkitdirectory=true change=picked` lets a person choose a folder. The action receives every file in it, also from the folders inside, in the order of their paths. The order is by code unit, so `Z.jpg` comes before `a.jpg`. In each `Picked`, `name` is the name of the file and `relativePath` is its path from the chosen folder, such as `"photos/2026/a.jpg"`. For any other file `relativePath` is empty. `accept` filters the files, and the list is empty when none match. A folder can hold at most 10,000 matching files. With more, the `error` action receives `"too-many-files"` and the app gets none of them. A phone browser that cannot choose a folder lets the person choose files instead. On the web, your module's `pickFiles` [fills in `relativePath`](../../@main/web/DATA.md). On Linux, `accept` judges each file by its name, as in a browser. Links, names that are not UTF-8, and folders and files that the person may not read are left out. The log names all of these but the links. Choosing the root folder `/` fails with `"copy-failed"`. The copies in one window hold at most 512 MiB.
+
+`exact check` refuses a computed `accept` and `webkitdirectory` on the other hosts. On iOS and macOS, write a literal `accept` in each branch of an `if`, and use `multiple` in place of a folder. Android and Windows have no file input.
 
 On macOS, a file input is a button with the title from `aria-label`, or "Choose File" without one. It opens the file panel as a sheet on its own window, so two windows can pick files at the same time. The app gets copies, which last until the window closes. The macOS view of an Origin app refuses the input.
 
 On Linux, a file input's `cancel` action runs once when the person closes the file dialog without a choice, or presses the button again to stop an import. The button keeps the name of the earlier selection, and `input`, `change` and `error` do not run. An input that the app removes while its dialog is open sends nothing.
 
-A file input passes a list of `Picked` records to its `change` action. To add a file your app already holds to the same list, supply all seven fields. For example, `Picked(path="app:/tmp/a.jpg", name="a.jpg", type="image/jpeg", size=42000, width=some(640), height=some(480), duration=none)` describes a photo.
+A file input passes a list of `Picked` records to its `change` action. To add a file your app already holds to the same list, supply the seven fields from `path` to `duration`. You can leave out `relativePath`, which is then empty. For example, `Picked(path="app:/tmp/a.jpg", name="a.jpg", type="image/jpeg", size=42000, width=some(640), height=some(480), duration=none)` describes a photo.
 
-On iOS, Linux and macOS, add `error=failedImport` to handle a failed copy. If any file cannot be copied, the action runs once with `"copy-failed"`. The app receives none of the files. The button keeps its title, and `input`, `change` and `cancel` stay silent. Keep the previous draft in place by updating it only in `change`, as in the example below.
+On iOS, Linux and macOS, add `error=failedImport` to handle a failed copy. If any chosen file cannot be copied, the action runs once with `"copy-failed"`. The app receives none of the files. The button keeps its title, and `input`, `change` and `cancel` stay silent. Keep the previous draft in place by updating it only in `change`, as in the example below.
 
-Without an `error` action, iOS posts an accessibility announcement and Linux and macOS show a message. On Linux, waiting for another import to finish shows a message without calling `error`. `exact check` refuses `error` on a file input when you name another host. A check without a host accepts it, also with `--strict`.
+Without an `error` action, iOS posts an accessibility announcement and Linux and macOS show a message. On Linux, waiting for another import to finish shows a message without calling `error`. `exact check` refuses `error` on a file input when you name another host. The web takes `error` only on a folder input. A check without a host accepts it, also with `--strict`.
 
 ```contract
 component App:
@@ -2310,7 +2316,7 @@ The fields of each record, in order, with each field's Contract type.
 | `Geometry` | `x: number`, `y: number`, `width: number`, `height: number`, `provisional: bool`, `unavailable: bool` |
 | `MarkdownSelection` | `formats: string`, `mixed: bool`, `link: string`, `unavailable: string`, `atom: string` |
 | `AtomEvent` | `kind: string`, `source: string`, `href: string`, `start: number`, `end: number`, `shiftKey: bool`, `ctrlKey: bool`, `altKey: bool`, `metaKey: bool` |
-| [`Picked`](#records-and-lists) | `path: string`, `name: string`, `type: string`, `size: number`, `width: number?`, `height: number?`, `duration: number?` |
+| [`Picked`](#records-and-lists) | `path: string`, `name: string`, `type: string`, `size: number`, `width: number?`, `height: number?`, `duration: number?`, `relativePath: string` |
 | `ScrollEvent` | `scrollLeft: number`, `scrollTop: number`, `scrollWidth: number`, `scrollHeight: number`, `clientWidth: number`, `clientHeight: number`, `firstVisibleKey: string?`, `firstVisibleOffset: number` |
 | `ScrollDragEvent` | `velocityX: number`, `velocityY: number`, `targetLeft: number?`, `targetTop: number?`, `settling: bool` |
 | `SnapEvent` | `snapTargetBlock: SnapTarget?`, `snapTargetInline: SnapTarget?` |
