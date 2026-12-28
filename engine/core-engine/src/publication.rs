@@ -940,6 +940,7 @@ impl<const SELECT: u32> Sites<SELECT> {
                 sides,
                 &host,
                 clips,
+                !self.plan.keyframes.is_empty(),
                 scroll_events,
                 extended,
                 &item,
