@@ -6963,6 +6963,10 @@
     [
       "share-end",
       79
+    ],
+    [
+      "detent-change",
+      80
     ]
   ],
   "geometry_events": [
