@@ -273,6 +273,8 @@ fn choosing_a_photo_needs_no_library_permission() {
     let pick = r#""local/@exact/photos/pickMedia" -> setOf<String>()"#;
     assert!(calls.contains(pick), "{calls}");
     assert!(!calls.contains("queryLibrary"), "{calls}");
+    assert!(manifest.contains("android.provider.action.PICK_IMAGES"));
+    assert!(manifest.contains("android.intent.action.PICK"));
     assert!(out.join("Picker.kt").is_file());
     assert!(out.join("PhotoSelection.kt").is_file());
 }

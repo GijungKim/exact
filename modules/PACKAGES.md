@@ -2697,8 +2697,9 @@ On iOS and Android, the [picker example](packages/photos/tests/choose)
 displays a selected image with `image(picked.id)`. The ID names a
 temporary copy under `app:/tmp/` for this session. Copy the file before the
 session ends if the app needs to keep it. A selection can contain up to 16
-items of up to 50 MiB each. On older Android devices without the system
-photo picker, a gallery can return a single MediaStore item.
+items of up to 50 MiB each. `image(...)` displays files up to 16 MiB.
+If Android has no system photo picker, a gallery can return a single
+MediaStore item. Without either, the call fails with `Unavailable`.
 
 On iOS, if the images are in Files, use
 `input type="file" accept="image/*" multiple change=picked aria-label="Choose images"`.

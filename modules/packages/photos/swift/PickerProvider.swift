@@ -12,12 +12,11 @@ final class ExactPhotosModule: ExactModule {
   func pickMedia(context call: CallContext, args: ExactPhotos_PickMediaArgs) async throws
     -> [PhotoAsset]
   {
-    let session =
-      photos
-      ?? ExactPhotosSession(
-        sessionId: call.sessionId, generation: call.generation, tempBaseDir: directory)
+    let batch = directory.appendingPathComponent(UUID().uuidString)
+    let session = ExactPhotosSession(
+      sessionId: call.sessionId, generation: call.generation, tempBaseDir: batch)
     photos = session
-    let root = "app:/tmp/\(directory.lastPathComponent)"
+    let root = "app:/tmp/\(directory.lastPathComponent)/\(batch.lastPathComponent)"
     return try await context.present(call) { presenter, reply in
       let picker = try session.makePickerViewController(context: call) { result in
         Task { @MainActor in
@@ -36,8 +35,14 @@ final class ExactPhotosModule: ExactModule {
           }
         }
       }
-      presenter.present(picker, animated: true)
-      return { session.cancelPendingPick(requestId: call.requestId) }
+      var ended = false
+      presenter.present(picker, animated: true) { [weak picker] in
+        if ended { picker?.dismiss(animated: false) }
+      }
+      return {
+        ended = true
+        session.cancelPendingPick(requestId: call.requestId)
+      }
     }
   }
 

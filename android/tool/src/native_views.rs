@@ -564,6 +564,7 @@ pub(crate) fn stage_or_check(
         String::new()
     };
     let mut custom_tabs = false;
+    let mut photo_picker = false;
     let mut scanned = false;
     let pushes = push::used(plan);
     let mut prompts = String::new();
@@ -718,6 +719,7 @@ pub(crate) fn stage_or_check(
             (schema, contacts::KOTLIN_PACKAGE.into(), Vec::new())
         } else if local::provider_interface(id) == photos::PACKAGE_ID {
             let (schema, _) = granted(plan, id, &root)?;
+            photo_picker = true;
             write(dir, "Picker.kt", photos::ANDROID_PICKER)?;
             write(dir, "PhotoSelection.kt", photos::ANDROID_SELECTION)?;
             sources += 2;
@@ -936,8 +938,14 @@ pub(crate) fn stage_or_check(
     if let Some(package) = &package {
         manifest = manifest.replace("${applicationId}", package);
     }
-    if custom_tabs {
-        let query = format!("{}\n    <application", browser::SERVICE_QUERY);
+    for intents in [
+        custom_tabs.then_some(browser::SERVICE_QUERY),
+        photo_picker.then_some(photos::PICKER_QUERIES),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        let query = format!("{intents}\n    <application");
         manifest =
             manifest
                 .replacen("<application", &query, 1)

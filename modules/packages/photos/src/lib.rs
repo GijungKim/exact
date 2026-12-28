@@ -15,7 +15,14 @@ use serde_json::json;
 use std::collections::BTreeSet;
 
 pub const KOTLIN_PACKAGE: &str = "exact.modules.exact_photos";
-pub const ANDROID_PICKER: &str = include_str!("../android/host/Picker.kt");
+pub const ANDROID_PICKER: &str = include_str!("../android/Picker.kt");
+pub const PICKER_QUERIES: &str = r#"<queries>
+        <intent><action android:name="android.provider.action.PICK_IMAGES" /></intent>
+        <intent>
+            <action android:name="android.intent.action.PICK" />
+            <data android:mimeType="*/*" />
+        </intent>
+    </queries>"#;
 pub const ANDROID_SELECTION: &str = include_str!("../android/PhotoSelection.kt");
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -61,15 +68,17 @@ pub fn validate_android_media_uri(uri: &str) -> Result<MediaKind, PhotosError> {
             return Ok(MediaKind::Video);
         }
     }
-    if let Some(rest) = uri.strip_prefix("content://media/picker/") {
+    if let Some(rest) = uri
+        .strip_prefix("content://media/picker/")
+        .or_else(|| uri.strip_prefix("content://media/picker_get_content/"))
+    {
         let segs: Vec<&str> = rest.split('/').collect();
         if segs.len() == 4
             && !segs[0].is_empty()
             && segs[0].bytes().all(|b| b.is_ascii_digit())
-            && segs[1] == "com.android.providers.media.photopicker"
+            && !segs[1].is_empty()
             && segs[2] == "media"
             && !segs[3].is_empty()
-            && segs[3].bytes().all(|b| b.is_ascii_digit())
         {
             return Ok(MediaKind::Image);
         }

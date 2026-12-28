@@ -28,7 +28,7 @@ internal class PhotoSelection(private val resolver: ContentResolver, private val
         return Info(mime, kind)
     }
 
-    fun validateMediaUri(uri: Uri): String {
+    private fun validateMediaUri(uri: Uri) {
         val raw = uri.toString()
         require(
             !raw.contains("..") &&
@@ -44,24 +44,25 @@ internal class PhotoSelection(private val resolver: ContentResolver, private val
         val images = "content://media/external/images/media/"
         val videos = "content://media/external/video/media/"
         val picker = "content://media/picker/"
-        return when {
-            raw.startsWith(images) && isDigits(raw.removePrefix(images)) -> "image"
-            raw.startsWith(videos) && isDigits(raw.removePrefix(videos)) -> "video"
-            raw.startsWith(picker) && isPickerPath(raw.removePrefix(picker)) -> "image"
-            else -> throw IllegalArgumentException("untrusted content URI refused")
-        }
+        val content = "content://media/picker_get_content/"
+        require(
+            raw.startsWith(images) && isDigits(raw.removePrefix(images)) ||
+                raw.startsWith(videos) && isDigits(raw.removePrefix(videos)) ||
+                raw.startsWith(picker) && isPickerPath(raw.removePrefix(picker)) ||
+                raw.startsWith(content) && isPickerPath(raw.removePrefix(content)),
+        ) { "untrusted content URI refused" }
     }
 
     private fun isDigits(s: String): Boolean = s.isNotEmpty() && s.all { it in '0'..'9' }
 
-    // `<user-digits>/com.android.providers.media.photopicker/media/<id-digits>`.
+    // The system media authority wraps an opaque provider authority and item ID.
     private fun isPickerPath(rest: String): Boolean {
         val segs = rest.split('/')
         return segs.size == 4 &&
             isDigits(segs[0]) &&
-            segs[1] == "com.android.providers.media.photopicker" &&
+            segs[1].isNotEmpty() &&
             segs[2] == "media" &&
-            isDigits(segs[3])
+            segs[3].isNotEmpty()
     }
 
     private fun validateMime(mime: String): String {
