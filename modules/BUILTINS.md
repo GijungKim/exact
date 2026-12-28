@@ -191,7 +191,7 @@ component App:
 | `hasFocus` | `bool` | Web, iOS, Android, macOS, Linux, Windows | `true` |
 | `canShare` | `bool` | Web | `true` on iOS, on macOS and in an Android app that calls `share`. `false` elsewhere |
 | `canShareFiles` | `bool` | Web | `false` |
-| `canSharePictures` | `bool` | None | `true` on iOS, on macOS and in an Android app that calls `share`. `false` elsewhere |
+| `canSharePictures` | `bool` | None | `true` on iOS, on macOS and in an Android app that links picture sharing. `false` elsewhere |
 | [`pictureInPictureEnabled`](../web/INTERACTIONS.md#float-a-video) | `bool` | Web | `true` in an iOS, macOS or Android app that can float a video, `false` elsewhere |
 | `onLine` | `bool` | Web | `true` |
 | `navigationType` | `string` | Web | `""` |
@@ -438,6 +438,11 @@ component App:
       button "Share" press=send
 ```
 
+Android links picture sharing when a `share` call with `files=` can run
+on Android, including inside `if page.canSharePictures`. An app that shares
+only text or links has `canShare` set to true and `canSharePictures` set
+to false.
+
 The web accepts a picture only in a branch that cannot run there, such as
 `if page.canSharePictures`, or a comparison of `page.platform` with a literal
 name.
@@ -461,9 +466,10 @@ has read access to those pictures for up to an hour. The PNG uses
 software drawing, so it omits hardware backdrop blur. An image still
 loading in the drawn area cancels the share, even if another child later
 paints over it. A share can hold up to 16 pictures and
-8,388,608 pixels in all. If an element is missing, out of view or contains a
-text field, video, frame or native control that the canvas cannot draw, the
-sheet stays closed. The app sends none of the accompanying text either.
+8,388,608 pixels in all. The sheet stays closed if an element is missing or
+out of view, or if a text field, video, frame or native view that the canvas
+cannot draw is visible in the picture. The app sends none of the
+accompanying text either.
 
 On iOS, macOS and Android, `exactPage().canShareFiles` is false even with an
 `fs.read` grant. The host check rejects a literal `app:/` path in `files=`

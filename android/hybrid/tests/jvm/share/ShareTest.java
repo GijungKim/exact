@@ -134,10 +134,22 @@ public final class ShareTest {
         var unknown = (MatrixCursor) provider.query(uri, new String[]{null, "_data"}, null, null, null);
         assert unknown.count == 0;
         var size = (MatrixCursor) provider.query(uri, new String[]{"_data", "_size"}, null, null, null);
-        assert size.values.equals(List.of(provider.openFile(uri, "r").file().length()));
-        assert provider.openFile(uri, "r").file().setLastModified(1);
+        var file = provider.openFile(uri, "r").file();
+        assert size.values.equals(List.of(file.length()));
+        assert file.setLastModified(System.currentTimeMillis() + 60_000);
+        assert provider.openFile(uri, "r").file().equals(file);
+        assert file.setLastModified(System.currentTimeMillis() + 3_660_000);
+        refused(provider, uri, "r");
+        assert file.setLastModified(1);
         refused(provider, uri, "r");
         var expired = (MatrixCursor) provider.query(uri, null, null, null, null);
         assert expired.count == 0;
+
+        SharePicturesKt.sharePictures(app, "7,3", new Intent("retired"), () -> false);
+        app.inLaunchOrder$main(() -> { throw new AssertionError("ran a waiting launch after destruction"); });
+        app.onDestroy();
+        app.runNext();
+        app.runNext();
+        assert !app.getEncoding$main() && app.launches.size() == 3;
     }
 }

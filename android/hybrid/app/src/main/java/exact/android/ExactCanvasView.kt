@@ -668,11 +668,15 @@ class ExactCanvasView(
         val gt = gestureTransform(node.id)
         val opacity = gt.opacityOr(node.opacity)
         val holdsExit = EXIT_MOTION && scene.exits.holds(node.id)
+        if (canvas.isSharePicture && gt.drawnOpacity(node.opacity) <= 0f) return
         // A mounted overlay needs its hole even during a fade-in delay.
         if (opacity <= 0f && (node.opacity <= 0f || !nodeHasRenderOverlay(node.id)) || gt != null && gt.collapsed) return
         if ((node.isCovered && !allowCovered) || (node.isDialogRoot && !allowDialogRoot) ||
-            (NATIVE_CONTROLS && node.nativeControl) || node.id == gestures.hiddenReorderRowId || (!holdsExit && primitives.isInvisibleLeaf(node, scene) && !(APP_SURFACES && hasSurface(node))) ||
+            node.id == gestures.hiddenReorderRowId ||
             (SHARED_ELEMENTS && scene.shared.hides(node))) return
+        if (NATIVE_CONTROLS && node.nativeControl) {
+            if (!canvas.isSharePicture) return
+        } else if (!holdsExit && primitives.isInvisibleLeaf(node, scene) && !(APP_SURFACES && hasSurface(node))) return
         val colEntry = scene.columnOf(node.id)
         val colOffsetXPx = (colEntry?.colX ?: 0f) * density
         val dx = scene.transforms.dx(node)
@@ -712,7 +716,7 @@ class ExactCanvasView(
         }
         if (NATIVE_CONTROLS && buttons?.drawSwitch(canvas, node, xPx, yPx) == true) return
         if (wPx <= 0f && hPx <= 0f && node.children.isEmpty() && !holdsExit) return
-        if (!(NATIVE_CONTROLS && node.isPressable) && !holdsExit && !(APP_SURFACES && hasSurface(node)) &&
+        if (!(NATIVE_CONTROLS && (node.isPressable || node.nativeControl)) && !holdsExit && !(APP_SURFACES && hasSurface(node)) &&
             tryDrawSimpleNode(canvas, scene, node, xPx, yPx, wPx, hPx, colClipWPx, gt, isIncomingPreview, isOutgoingPreview, primitives)) return
         if (nativeViewsEnabled && gt != null && gt.opacity <= 0f && (isOverlayLeaf || hasNativeViewDescendant)) return
 
@@ -850,6 +854,11 @@ class ExactCanvasView(
         hasVideoDescendant: Boolean = videoAncestorCheck?.invoke(node.id) == true,
         suppressVideoPunch: Boolean = false,
     ) {
+        if (canvas.isSharePicture && (node.kind == KIND_FIELD || node.kind == KIND_VIDEO || node.kind == KIND_FRAME ||
+                node.kind == KIND_NATIVE_VIEW || NATIVE_CONTROLS && node.nativeControl)) {
+            canvas.missingShareContent(wPx, hPx)
+            return
+        }
         // Overlays apply their own opacity. Clear the enclosing canvas before the alpha
         // layer so opaque pixels behind the layer cannot hide a mounted overlay.
         val stacked = isStackedVideo(node)
@@ -910,7 +919,7 @@ class ExactCanvasView(
                 val bmp = imageBitmap(node)
                 if (bmp != null) {
                     primitives.drawFittedBitmap(canvas, bmp, node, wPx, hPx, hasRadius)
-                } else canvas.missingShareImage(wPx, hPx)
+                } else canvas.missingShareContent(wPx, hPx)
             }
         }
 
@@ -968,7 +977,10 @@ class ExactCanvasView(
                     clipTopDp = visTop, clipBottomDp = visBottom,
                     suppressVideoPunch = suppressVideoPunch, skipCovered = true,
                 )
-                if (scene.editableIds.isNotEmpty() && !scene.backdrops.stopped && !recordsPage && !(EXIT_MOTION && scene.exits.recording)) (parent as? FieldScrollLayout)?.drawFields(target, node.id)
+                if (scene.editableIds.isNotEmpty() && !scene.backdrops.stopped && !recordsPage &&
+                    !(EXIT_MOTION && scene.exits.recording) && !target.isSharePicture) {
+                    (parent as? FieldScrollLayout)?.drawFields(target, node.id)
+                }
                 if (EXIT_MOTION) scene.exits.draw(scene, target, node.id, primitives)
                 target.restoreToCount(scSave)
             }
@@ -1014,7 +1026,11 @@ class ExactCanvasView(
         val cullX = clipLeftDp.isFinite() && clipRightDp.isFinite()
         val cullY = clipTopDp.isFinite() && clipBottomDp.isFinite()
         for (cid in children) {
-            val child = scene.nodeById(cid) ?: continue
+            val child = scene.nodeById(cid)
+            if (child == null) {
+                check(!canvas.isSharePicture)
+                continue
+            }
             if (skipCovered && child.isCovered && !(ExactPredictiveBack.ENABLED && drawPbFrame != null &&
                     predictiveBack?.phase != ExactPredictiveBack.Phase.SETTLING_COMMIT &&
                     predictiveBack?.isIncomingNode(child.id) == true)

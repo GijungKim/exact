@@ -20,6 +20,11 @@ open class ShareActivity : CaptureActivity() {
         if (encoding) waiting.addLast(launch) else launch()
     }
 
+    override fun onDestroy() {
+        waiting.clear()
+        super.onDestroy()
+    }
+
     internal fun finishShare() {
         encoding = false
         while (!encoding) (waiting.removeFirstOrNull() ?: break).invoke()
@@ -30,35 +35,30 @@ private class ShareCanvas(bitmap: Bitmap) : Canvas(bitmap) {
     var complete = true
 }
 
-/** Only a missing image that would paint into the picture can spoil it. */
-@Suppress("DEPRECATION")
-internal fun Canvas.missingShareImage(width: Float, height: Float) {
-    if (this is ShareCanvas && !quickReject(0f, 0f, width, height, Canvas.EdgeType.AA)) complete = false
-}
+internal val Canvas.isSharePicture get() = this is ShareCanvas
 
-private fun ExactCanvasView.canDraw(node: SceneNode): Boolean {
-    if (node.kind == KIND_FIELD || node.kind == KIND_VIDEO || node.kind == KIND_FRAME ||
-        node.kind == KIND_NATIVE_VIEW || NATIVE_CONTROLS && node.nativeControl) return false
-    for (id in node.children) {
-        val child = scene.nodeById(id) ?: return false
-        if (!child.isDialogRoot && !child.unseen && !child.isCovered && !canDraw(child)) return false
-    }
-    return true
+/** The canvas has already applied the ancestors' clips and the element's transform. */
+@Suppress("DEPRECATION")
+internal fun Canvas.missingShareContent(width: Float, height: Float) {
+    if (this is ShareCanvas && !quickReject(0f, 0f, width, height, Canvas.EdgeType.AA)) complete = false
 }
 
 /** Draw this element at its own origin. No pixels from the page or its other views enter the bitmap. */
 internal fun ExactCanvasView.sharePicture(node: SceneNode, remaining: Long): Bitmap {
     check(isCanvasTargetLive(scene, node.id, node.generation, renderRootOverride, released = true))
     val (x, y) = scene.origin(node)
-    // The root of a long page can extend beyond the view that displays it.
-    check(x * density < width && y * density < height && x + node.shownWidth > 0 && y + node.shownHeight > 0)
     check(scene.isInView(node, x, y))
+    // drawDialog places the dialog root at the origin of its own canvas.
+    val root = if (renderRootOverride == 0) null else scene.origin(checkNotNull(scene.nodeById(renderRootOverride)))
+    val left = x - (root?.get(0) ?: 0f)
+    val top = y - (root?.get(1) ?: 0f)
+    check(left * density < width && top * density < height && left + node.shownWidth > 0 && top + node.shownHeight > 0)
     check(!scene.anyAbove(node) { gestureTransform(it.id).drawnOpacity(it.opacity) <= 0f })
     val width = node.shownWidth * density
     val height = node.shownHeight * density
     val w = width.roundToInt()
     val h = height.roundToInt()
-    check(w > 0 && h > 0 && w.toLong() * h <= remaining && canDraw(node))
+    check(w > 0 && h > 0 && w.toLong() * h <= remaining)
     val picture = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
     try {
         val canvas = ShareCanvas(picture)

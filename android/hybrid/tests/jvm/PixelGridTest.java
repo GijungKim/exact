@@ -240,7 +240,61 @@ public final class PixelGridTest {
         if (!refused.equals(List.of("loading"))) throw new AssertionError("refused " + refused);
     }
 
+    private static void sharesInsideASheet() {
+        var page = new Page(2, 0);
+        page.view.setRenderRootOverride(OUTER);
+        page.view.setSizeForTest(240, 120);
+        var sheet = page.node(OUTER, PAGE, 25, 450, 120, 100, GROUP);
+        sheet.setFlags(SceneKt.FLAG_DIALOG_ROOT);
+        page.translate(OUTER, 5, 10, 0);
+        var card = page.node(GROUP, OUTER, 10, 12, 30, 20);
+        card.setBgColor(0xff00ff00);
+        var picture = SharePicturesKt.sharePicture(page.view, card, 2400);
+        if (picture.getPixel(0, 0) != 0xff00ff00) throw new AssertionError("lost the card on the sheet");
+        card.setY(61);
+        try {
+            SharePicturesKt.sharePicture(page.view, card, 2400);
+            throw new AssertionError("shared below the sheet's viewport");
+        } catch (IllegalStateException expected) {
+            // The sheet's content extends beyond its visible surface.
+        }
+    }
+
+    private static void sharesPastHiddenOverlays() {
+        var page = new Page(1, 0);
+        var card = page.node(GROUP, OUTER, 0, 0, 60, 40, CLIP);
+        card.setBgColor(0xff00ff00);
+        var box = page.node(CLIP, GROUP, 0, 0, 20, 20, CHILD);
+        box.setFlags(SceneKt.FLAG_SCROLLS);
+        var overlay = page.node(CHILD, CLIP, 0, 0, 10, 10);
+        var timing = new CanvasTiming(0, 1, 0.2f, 0, 0, 0, 0);
+        box.setMotion$main(new CanvasMotion(0, 0, 0, 0, 0, 1, null, timing, null, 0, 0, 0, null, 0, 1, null));
+        page.scene.getMotionIds$main().add(CLIP);
+        rebuildGestureAncestors(page.scene);
+        page.scene.setGesturesVersion(1);
+        page.view.syncGesturesFromScene$main();
+        var sample = page.view.gestureTransform$main(CLIP);
+        for (int kind : new int[]{SceneKt.KIND_FIELD, SceneKt.KIND_VIDEO, SceneKt.KIND_FRAME, SceneKt.KIND_NATIVE_VIEW}) {
+            overlay.setKind(kind);
+            var refused = new ArrayList<String>();
+            for (var state : List.of("clipped", "faded", "gesture", "visible")) {
+                overlay.setY(state.equals("clipped") ? 26 : 0);
+                sample.setOpacityOverride(state.equals("faded") ? 0 : 1);
+                sample.setOpacity(state.equals("gesture") ? 0 : 1);
+                try {
+                    var picture = SharePicturesKt.sharePicture(page.view, card, 2400);
+                    if (picture.getPixel(35, 5) != 0xff00ff00) throw new AssertionError("lost the card");
+                } catch (IllegalStateException expected) {
+                    refused.add(state);
+                }
+            }
+            if (!refused.equals(List.of("visible"))) throw new AssertionError("kind " + kind + " refused " + refused);
+        }
+    }
+
     public static void main(String[] args) {
+        sharesInsideASheet();
+        sharesPastHiddenOverlays();
         sharesOnlyPaintedImages();
         for (float density : new float[]{1, 2.625f}) {
             keepsHeldHeightOfEmptied(density);

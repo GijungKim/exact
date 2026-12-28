@@ -101,7 +101,7 @@ component App
         panic!("missing page facts");
     };
     assert_eq!(page[0], Value::Bool(cfg!(exact_android_share)));
-    assert_eq!(page[1], Value::Bool(cfg!(exact_android_share)));
+    assert_eq!(page[1], Value::Bool(cfg!(exact_android_share_pictures)));
 }
 
 #[cfg(exact_android_share)]

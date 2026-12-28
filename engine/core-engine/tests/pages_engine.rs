@@ -279,7 +279,12 @@ component App:
         assert_eq!(page[0], Value::Bool(available));
         assert_eq!(page[1], Value::Bool(false));
         assert_eq!(page[2], Value::Bool(focused));
-        assert_eq!(page[3], Value::Bool(available));
+        let pictures = cfg!(any(
+            exact_host_appkit,
+            exact_android_share_pictures,
+            target_os = "ios"
+        ));
+        assert_eq!(page[3], Value::Bool(pictures));
         assert_eq!(page[4], Value::Bool(cfg!(exact_video_picture)));
     }
 }

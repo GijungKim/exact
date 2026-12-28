@@ -18,7 +18,7 @@ class SharedPngs : ContentProvider() {
         val name = uri.pathSegments.singleOrNull() ?: return null
         if (!name.matches(Regex("[0-9a-f-]{36}\\.png"))) return null
         val file = File(File(app.cacheDir, "exact-share"), name)
-        if (!file.isFile || System.currentTimeMillis() - file.lastModified() !in 0L until 3_600_000L) return null
+        if (!file.isFile || kotlin.math.abs(System.currentTimeMillis() - file.lastModified()) >= 3_600_000L) return null
         return file
     }
 

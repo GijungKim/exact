@@ -644,6 +644,7 @@ for option in \
     "$has_delivery:android_delivery" \
     "$has_orientationlock:orientationlock" \
     "$has_share:android_share" \
+    "$has_share_pictures:android_share_pictures" \
     "$has_shared_elements:shared_elements" \
     "$has_sounds:sounds" \
     "$has_root_settings:root_settings" \

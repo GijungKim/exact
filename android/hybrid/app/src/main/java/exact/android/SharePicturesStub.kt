@@ -11,5 +11,7 @@ internal inline fun ExactActivity.sharePictures(pictures: String, send: Intent, 
     Log.w("Exact", "Share refused. This app shares text and links only.")
 }
 
+internal inline val android.graphics.Canvas.isSharePicture get() = false
+
 @Suppress("UNUSED_PARAMETER")
-internal inline fun android.graphics.Canvas.missingShareImage(width: Float, height: Float) {}
+internal inline fun android.graphics.Canvas.missingShareContent(width: Float, height: Float) {}
