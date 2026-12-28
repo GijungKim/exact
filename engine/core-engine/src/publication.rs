@@ -274,6 +274,18 @@ impl<const SELECT: u32> Sites<SELECT> {
             .then(|| row.properties.carried())
             .flatten();
         let carried_ref = carried.as_deref();
+        #[cfg(all(exact_native, exact_keyboard_context))]
+        if kind == Kind::Field {
+            if let Some(role) =
+                carried_ref.and_then(|set| carried::column_text(set, PropId::KeyboardContext))
+            {
+                insert(
+                    sides,
+                    exact_scene::KeyboardContext::new(node),
+                    role.try_string().map_err(fault)?,
+                );
+            }
+        }
         #[cfg(all(exact_native, exact_suggestions))]
         {
             let text = |key| {
