@@ -1073,7 +1073,7 @@ fn seeded_a_private_provider_needs_the_apps_approval_to_grant_uris() {
     }
     for refused in [
         PHOTO.replace("local.one", "local.two"),
-        PHOTO.replace(
+        PHOTO.replace("true", "false").replace(
             r#"android:exported="false""#,
             r#"android:exported="true" android:permission="android.permission.DUMP""#,
         ),
