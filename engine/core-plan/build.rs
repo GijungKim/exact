@@ -417,6 +417,7 @@ fn main() {
     println!("cargo:rustc-check-cfg=cfg(exact_text_ranges)");
     println!("cargo:rustc-check-cfg=cfg(exact_share_results)");
     println!("cargo:rustc-check-cfg=cfg(exact_scroll_metrics)");
+    println!("cargo:rustc-check-cfg=cfg(exact_point_reads)");
     println!("cargo:rustc-check-cfg=cfg(exact_page_scroll)");
     println!("cargo:rustc-check-cfg=cfg(exact_range_frames)");
     println!("cargo:rustc-check-cfg=cfg(exact_geometry_observers)");
