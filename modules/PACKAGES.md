@@ -3161,17 +3161,25 @@ On Android and the web, `path` is `none`. The web adapter supplies an
 `objectUrl` for the file.
 
 **Scan a photographed page on macOS or iOS.** Run `exact module install scanner`.
-In `app.json`, list both `"local/scanner"` and `"@exact/photos"` in `packages`
-and add `"fs.read app:/tmp"` to `grants`. Add these lines under `module:` in
-`modules/scanner/module.contract`.
+Add both packages and the grant to `app.json`.
+
+```json
+{
+  "app": {"name": "Reader", "id": "dev.exact.reader"},
+  "packages": ["local/scanner", "@exact/photos"],
+  "grants": ["fs.read app:/tmp"]
+}
+```
+
+Add these lines under `module:` in `modules/scanner/module.contract`.
 
 ```contract
   requires fs.read
   async recognizePage(path: string) -> string[]
 ```
 
-Append this operation to `modules/scanner/apple/Provider.swift` so it can
-use the same private decoder as `recognizeText`.
+Append this operation to `modules/scanner/apple/Provider.swift`. It reads the
+file and passes its bytes to `recognizeText`.
 
 ```swift
 extension ScannerModule {
@@ -3179,7 +3187,7 @@ extension ScannerModule {
     -> [String]
   {
     let bytes = try await context.readFile(args.path, for: call)
-    return try await Scan.text.read(Array(bytes))
+    return try await recognizeText(context: call, args: .init(image: Array(bytes)))
   }
 }
 ```
