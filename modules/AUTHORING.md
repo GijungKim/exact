@@ -4690,9 +4690,14 @@ If a router keeps the camera screen mounted, set `active` to false
 when leaving it. In a recorder, mount the accessory on the existing
 camera view so both use one session.
 
-The simulator can check the inner screen and the unavailable state.
-Verify presentation on a fully open iPhone Duo with
-the app full screen on the inner display. Start the rear camera, press
+If the camera cannot start, the preview and its availability label stay
+hidden. To check the prompt in the simulator without a camera, temporarily
+set `state active = true` and set a breakpoint on the lens guard. Press
+**Next** and check that `surface.model.sentence` changes while
+`props.front` stays `false`.
+
+Restore `state active = false` and run the app full screen on the inner
+display of a fully open iPhone Duo. Start the rear camera, press
 **Next** and check that only the sentence changes outside. Check that
 the prompt disappears when availability ends, on **Stop** and on leaving
 the screen.
