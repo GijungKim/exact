@@ -4783,9 +4783,10 @@ camera view so both use one session.
 
 If the camera cannot start, the preview and its availability label stay
 hidden. To check the prompt in the simulator without a camera, temporarily
-set `state active = true` and set a breakpoint on the lens guard. Press
-**Next** and check that `surface.model.sentence` changes while
-`props.front` stays `false`.
+set `state active = true` and set a breakpoint on the lens guard. It stops
+once when the preview mounts. Continue, press **Next** and check at the
+second stop that `surface.model.sentence` is the new sentence and
+`props.front` is still `false`.
 
 Restore `state active = false` and run the app full screen on the inner
 display of a fully open iPhone Duo. Start the rear camera, press
