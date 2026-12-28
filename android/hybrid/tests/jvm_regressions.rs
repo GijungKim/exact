@@ -793,6 +793,7 @@ object PlainStubParityTest {
         "BorderPatternStubKt.class",
         "BoxShadowStubKt.class",
         "ButtonValueStubKt.class",
+        "CanonicalStubKt.class",
         "CaretStubKt.class",
         "ChildOrderStubKt.class",
         "CollectionStubKt.class",
@@ -911,6 +912,9 @@ object PlainStubParityTest {
                 "fieldTheme",
                 "ExactFrameHost",
                 "FieldSchemeStubKt",
+                // A Kotlin source map can mention the inlined factory. A class reference
+                // has its own length-prefixed UTF-8 entry in the constant pool.
+                "\0\x1dexact/android/CanonicalStubKt",
                 "caretColor",
                 "ProgressStubKt",
                 "drawProgress",
