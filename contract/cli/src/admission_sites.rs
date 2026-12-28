@@ -1008,33 +1008,21 @@ impl SourceMap {
         }
         if matches!(target, "ios" | "macos" | "android") {
             let mut found = BTreeSet::new();
-            for (&(id, pc), (list, paths)) in &sites.share_files {
+            for (&(id, pc), paths) in &sites.share_files {
                 let body = full.code_at(full.action(id).body);
                 let ops: Vec<_> = exact_plan::bytecode::instructions_of(body)
                     .flatten()
                     .collect();
                 let at = ops.iter().position(|op| op.pc == pc);
                 if !at.is_some_and(|at| page::skips_command(full, &ops, at, target)) {
-                    let refused = match target {
-                        "android" => std::slice::from_ref(list),
-                        _ => &paths[..],
-                    };
-                    found.extend(refused);
+                    found.extend(paths);
                 }
             }
-            let message = if target == "android" {
-                "`android` cannot share pictures or files yet. \
-                 Share text with `text=` or a link with `url=`, or share pictures only \
-                 where the `canSharePictures` field of `exactPage()` is true and files only \
-                 where `canShareFiles` is."
-                    .to_owned()
-            } else {
-                format!(
-                    "`{target}` cannot share files yet. Share them only where the `canShareFiles` \
-                     field of `exactPage()` is true. It is false here, even with `fs.read`. \
-                     Share text with `text=` or a picture with `files=[\"#id\"]`."
-                )
-            };
+            let message = format!(
+                "`{target}` cannot share files yet. Share them only where the `canShareFiles` \
+                 field of `exactPage()` is true. It is false here, even with `fs.read`. \
+                 Share text with `text=` or a picture with `files=[\"#id\"]`."
+            );
             for &span in found {
                 errors.push(refusal("share-file-target", span, message.clone()));
             }
