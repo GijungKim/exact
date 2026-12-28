@@ -5665,6 +5665,18 @@
         ["node", "u32"],
         ["role", "str", "The stable keyboard role of a UIKit editor."]
       ]
+    },
+    {
+      "name": "SharedLabel",
+      "rows": "shared_labels",
+      "feature": "shared_labels",
+      "sparse_extension": true,
+      "presented": true,
+      "key": ["node"],
+      "fields": [
+        ["node", "u32"],
+        ["name", "str", "The sharedElement name on this screen (LLP 1013.000)."]
+      ]
     }
   ],
   "uikit_styles": {
