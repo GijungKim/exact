@@ -214,6 +214,41 @@ component App:
 
 The room follows the reader's text size, a `line-height` that the element sets, and a font that changes under the same text. `min-height="calc(2lh + 4px)"` adds to it. `line-clamp` stays a limit of its own: without it a longer text takes the lines it needs. A text that it cuts ends in an ellipsis on the web, iOS, macOS, Android and Linux. In a terminal app `lh` is one row of cells. In other properties, such as `gap`, `1lh` is 16 px.
 
+### Offer the full text when a label is cut
+
+`truncationchange` on a `text` or `p` runs an action with `true` when `line-clamp` or `text-overflow` cuts words from it, and with `false` when all of them show.
+
+```contract
+component App:
+  state meaning = "The hard tissue that supports the body, protects its organs and lets the muscles move it."
+  state cut = false
+  state open = false
+  action check(truncated: bool):
+    cut = truncated
+  action toggle:
+    open = !open
+  view:
+    column gap=8 padding=16:
+      if open:
+        text meaning
+        button "Show less" press=toggle
+      else:
+        text meaning line-clamp=2 truncationchange=check
+        if cut:
+          button "Show full meaning" press=toggle
+```
+
+The action runs once when the text mounts and then each time the answer changes, even if the box keeps its size. A longer text, a narrower box or a larger text size can cut words. The opposite change can show them again. A text hidden by `display="none"` reports `false`.
+
+- Use `line-clamp` for a paragraph. For a line that does not wrap, use `white-space="nowrap"` or `"pre"` with `overflow="hidden"` and `text-overflow="ellipsis"`. A line that can overflow visibly reports `false`.
+- With `text-fit`, the answer is that of the text at its smaller size.
+- Put the event on the whole paragraph. An inline run cannot report it.
+- With `-exact-allows-tightening`, iOS and macOS can squeeze a line that is slightly too wide until it fits, and the answer is still `true`.
+- Keep the button from changing the width of the text. If the button makes the text narrower, the two can turn each other on and off.
+- Linux and Windows do not report it, and `exact check` refuses it there. Offer the full text always, or in a component for those hosts.
+
+In a hostless test, widths and line breaks are those of the test's own font, not of a device.
+
 ### Shrink a text to its box
 
 `text-fit="shrink 50%"` draws a text that is too large for its box at the largest size that fits, down to half of its font size.
@@ -298,7 +333,11 @@ component App:
         text "New"
 ```
 
-The web and iOS draw both shadows. `exact check` refuses them on macOS, Android, Linux and Windows, and a terminal app cannot draw them. On macOS and Android, put a `box-shadow` on a box instead. On Linux, Windows and in a terminal, set the text on a contrasting `background-color`.
+The web and iOS draw both shadows. Android draws one `text-shadow` on a standalone `text` with visible overflow and no filter. The shadow follows the letters without changing line breaks or the size of the label. Android refuses `drop-shadow()`.
+
+If the Android label uses a colour role such as `AccentColor`, an omitted shadow colour gives black in the light scheme and white in the dark scheme. Set the shadow colour explicitly to choose another colour.
+
+On macOS, put a `box-shadow` on a box instead. On Linux, Windows and in a terminal, set the text on a contrasting `background-color`.
 
 iOS draws one of these shadows for each element:
 
@@ -613,16 +652,16 @@ A `text` with `press` needs a `role`. A `button` or `link` cannot go inside a `t
 | On an inner `text` | Web, iOS, macOS | Android | Linux | Windows |
 | --- | --- | --- | --- | --- |
 | Font, weight, `color`, underline | Yes | Yes | Yes | Yes |
-| `background-color` | Yes | Yes | Not drawn | Yes |
-| `padding-left`, `padding-right` | Yes | No | No | No |
-| `border` | Yes | No | No | No |
+| `background-color` | Yes | Yes | Yes | Yes |
+| `padding-left`, `padding-right` | Yes | No | Yes | No |
+| `border` | Yes | No | Yes | No |
 | `href`, or `press` with a `role` | Yes | Yes | No | Yes |
 
-`exact check` does not report the missing ones yet. On iOS and macOS, a percentage and the padding above and below an inner `text` have no effect. They draw only `solid` and `inset` borders there, and `exact check` refuses the others. To open a card beside a word under the pointer, see [Place a card beside the hovered element](interactions.md#place-a-card-beside-the-hovered-element). Give marked words a weight or color as well, and on Linux put a `button` or `link` beside the paragraph.
+`exact check` does not report the missing ones yet. On iOS, macOS and Linux, a percentage and the padding above and below an inner `text` have no effect. iOS and macOS draw only `solid` and `inset` borders there, and `exact check` refuses the others. Linux draws only `solid` borders, on any element, and `exact build linux` refuses the others. To open a card beside a word under the pointer, see [Place a card beside the hovered element](interactions.md#place-a-card-beside-the-hovered-element). On Linux, put a `button` or `link` beside the paragraph.
 
 ### Put a symbol in front of a word
 
-On the web, iOS and macOS, an `image` with a `symbol:` source can stand inside a `text`, or inside one of its inner `text`s:
+On the web, iOS, macOS and Linux, an `image` with a `symbol:` source can stand inside a `text`, or inside one of its inner `text`s:
 
 ```contract
 component Status:
@@ -637,7 +676,7 @@ component Status:
 
 Write `width` and `height` in px. The symbol stands on the baseline of its line and wraps with the word behind it. A symbol taller than the letters does not make the line taller on iOS and macOS. Screen readers say its `aria-label`, and copied text leaves it out.
 
-On iOS and macOS, `exact check` refuses any other image there, and a margin or an action on the symbol. Android, Linux and Windows refuse every `image` inside a `text`. Put those images beside the `text`.
+On iOS, macOS and Linux, `exact check` refuses any other image there, and a margin or an action on the symbol. Android and Windows refuse every `image` inside a `text`. Put those images beside the `text`.
 
 ## Font sizes
 
@@ -929,9 +968,9 @@ Exact has these numbers in a table, read from iOS 27.0 and macOS 27.2. They chan
 - The value belongs to a `column` or a `row` that does not wrap, not to a grid. Write it in the attribute or in a style. The compiler does not check it in a state or a `derive`.
 - On any other host, `exact check` refuses both values. Use the design tokens there: `gap="space.sm" padding="space.md"`.
 
-## Pin a header or button on the web
+## Pin a header or button to the window
 
-Use `position="fixed"` to keep a box in view while the document scrolls. The header takes no space in the page, so give `main` enough top padding to show the first line below it.
+Use `position="fixed"` to keep a box in view while the page, or a `scroll` around it, moves. It works on the web and in Linux windows. The header takes no space in the page, so give `main` enough top padding to show the first line below it.
 
 ```contract
 component App:
@@ -946,9 +985,9 @@ component App:
 
 A fixed box creates a stacking context. Set `z-index` on the box to place it above other content. Use `inset=0` to fill the viewport or `inset-inline-end=16` to follow the reading direction.
 
-A transform, perspective, filter, backdrop filter or a transition of a transform or filter on an ancestor pins the box to that ancestor. A dialog, popover or sheet also pins its fixed descendants. To pin a button to the window, put it outside these containers and beside any virtualized `list`.
+An ancestor with a transform (`translate`, `scale`, `rotate` or `transform`) or a transition of one contains its fixed descendants. So does a dialog, popover or sheet. The fixed boxes move with that ancestor when the page scrolls. On the web, perspective, filters, backdrop filters and transitions of filters also contain fixed boxes. To pin a button to the window, put it outside these containers and beside any virtualized `list`.
 
-Native hosts refuse `position="fixed"`. Use `position="absolute"` directly inside a viewport-sized root and put the scrolling content in a `scroll` beside the pinned box.
+iOS, Android, macOS and Windows refuse `position="fixed"`. There, use `position="absolute"` directly inside a viewport-sized root and put the scrolling content in a `scroll` beside the pinned box.
 
 ## Safe areas and layout regions
 
@@ -965,7 +1004,7 @@ Native hosts refuse `position="fixed"`. Use `position="absolute"` directly insid
 
 An unknown name is refused with `lower-attr-value`, which lists the names. There is no `env(keyboard-inset-height)`: `exactViewport()` reports the keyboard's height as `keyboardHeight`, and the safe area as `safeAreaTop`, `safeAreaRight`, `safeAreaBottom` and `safeAreaLeft`. On an iPhone these are 0 without `viewport-fit="cover"`, because the page and its dialogs already start inside the safe area.
 
-Do not add `keyboardHeight` to an iOS page as padding. The page already ends at the keyboard, and `keyboardHeight` still counts the whole keyboard, so the space would be there twice. Only a `modal` route needs it: in an app that reads `keyboardHeight`, that page keeps its height. To make the room yourself, write `interactive-widget="resizes-visual"` on the app's root. The page then keeps its height on iOS and Android, as in a browser, and `padding-bottom=viewport.keyboardHeight` lifts what stands at its end. Linux refuses that value. On an iPhone without `viewport-fit="cover"` that leaves 34 points more than needed, because the page ends above the home indicator.
+Do not add `keyboardHeight` to an iOS or Android page as padding. The page already ends at the keyboard, and `keyboardHeight` still counts the whole keyboard, so the space would be there twice. On iOS only a `modal` route needs it: in an app that reads `keyboardHeight`, that page keeps its height. To make the room yourself, write `interactive-widget="resizes-visual"` on the app's root. The page then keeps its height on iOS and Android, as in a browser, and `padding-bottom=viewport.keyboardHeight` lifts what stands at its end. Linux refuses that value. On an iPhone without `viewport-fit="cover"` that leaves 34 points more than needed, because the page ends above the home indicator.
 
 ```contract
 style Screen:
@@ -1006,7 +1045,7 @@ These apps pass `exact check` on the web, iOS, Android, macOS and Linux. iOS 26 
 
 On the web, set `background-color` on the app's full-width root to extend it behind the iPhone status bar, below a short page and into the area revealed by overscrolling. Use an opaque color in both light and dark mode. If the color is dark in both modes, also set `color-scheme="dark"` there: colors that you leave unset, such as a link's, follow the scheme and not the background. A background on an inset or rounded panel or on an individual route stays inside it. If a media query controls the root’s background or width, the background also stays inside the root.
 
-An iPhone or iPad app also continues the root's opaque, square-cornered background behind the status bar and the home indicator. Without one, those strips show the system's background, white or black.
+An iPhone or iPad app also continues the root's background behind the status bar and the home indicator. The background must be opaque with square corners, and the root must cover the screen. On the same conditions, a [`background-color` on a route's outer element](navigation.md#hide-the-bar-or-make-it-clear) takes the place of the root's, except on a `fullscreen` route. Without either, those strips show the system's background, white or black.
 
 ## Foldables
 
@@ -1033,7 +1072,7 @@ This app passes `exact check` on the web, iOS, Android, macOS, Linux and Windows
 
 ### Let iOS arrange two panes
 
-On iOS 27.1 and later, UIKit can arrange two panes and move them apart when the device folds. Inside a route, give a `column` the `arranged-panes` hatch and exactly two direct `scroll` children, and choose a layout with `data-pane-layout`:
+On iOS 27.1 and later, UIKit can arrange two panes and move them apart when the device folds. Inside a route, give a `column` the `arranged-panes` hatch and exactly two direct children. Use a `column`, `row` or `view` for a fixed pane and a `scroll` for a scrolling pane. For example, a drawing pad in a fixed pane receives drags without a parent scroller. Choose a layout with `data-pane-layout`:
 
 ```contract
 routes nav:
@@ -1064,16 +1103,30 @@ Declare the hatch and the data key in `app.json`:
 
 - `automatic` and `split` divide the box between the panes, and UIKit chooses the axis. Leaving out `data-pane-layout` does the same.
 - `horizontal` places the panes side by side, and `vertical` stacks them.
-- `split fit` and `vertical-fit` ask for the content height of the second pane where the panes are stacked. `split fit` lets UIKit choose the axis, and `vertical-fit` only stacks.
+- `split fit` and `vertical-fit` require a `scroll` as the second pane and ask for its content height where the panes are stacked. `split fit` lets UIKit choose the axis, and `vertical-fit` only stacks.
 - `overlay` places the first pane over the second, and separates them in a partial fold. `overlay horizontal` separates them only in a fold like a book, and `overlay vertical` only in a fold like a laptop. While the panes overlap, an opaque first pane hides the second.
 - `css` keeps the app's own layout.
 
 To adapt the transcript to its position, read `exactGeometry("transcript")`. When UIKit arranges the panes, `arrangement.inFront` tells you whether the transcript overlaps the player from above. In a split, `arrangement.axis` is `"horizontal"` or `"vertical"`. In an overlay the axis is `none`. Without a mounted arrangement, `arrangement` is `none`.
 
-To position a bar, read `exactGeometry("page")` on the route’s root. On iOS 27.1 and later, `chrome.verticalBarEdge` reports `"leading"`, `"trailing"` or `"unspecified"`. On iOS 27.2 and later, with the iOS 27.2 SDK or later, `observations.barGuide` gives the four insets from the page edges to the space UIKit reserves for the bar. The guide sits at the bottom when the side is unspecified. If the guide is absent, use the safe area.
+Read `exactGeometry("page")` on the route’s root. On iOS 27.1 and later, `chrome.verticalBarEdge` gives UIKit’s [preferred edge](https://developer.apple.com/documentation/uikit/uitraitcollection/verticalbaredge), even when the bar is hidden. Resolve it in the controller view’s effective layout direction.
 
-Build with Xcode 27.1 or later. The prebuilt iOS host cannot hold this hatch, so `exact build ios` stops with `build.stamp-refused`. Use `exact dev ios` with a CLI built from an Exact checkout, which [links the whole app](platforms/ios.md#link-the-whole-app-from-a-checkout), or [build a standalone Simulator app](platforms/ios.md#build-a-standalone-simulator-app).
+| Preferred edge | Left to right | Right to left |
+| --- | --- | --- |
+| `"leading"` | Left | Right |
+| `"trailing"` | Right | Left |
+| `"unspecified"` | No preference | No preference |
+
+On [iPhone Duo](https://developer.apple.com/design/human-interface-guidelines/designing-for-iphone-duo#Vertical-controls), keep the same pose and switch from English to Arabic. A rail on the right stays there as the preferred edge changes from `"trailing"` to `"leading"`. Read `observations.bar.left` and `observations.bar.right` for the width in points of the tab rail or sidebar beside the page. Both are zero if there is none. An absent measurement means the width is unknown.
+
+Use the safe area to keep content clear. Unequal insets alone cannot tell you whether a bar is visible. Adding the bar width to the safe area can count the same space twice.
+
+To position your own bar on iOS 27.2 or later with the iOS 27.2 SDK or later, use `observations.barGuide`. Its four insets measure from the page edges to the space UIKit reserves for a bar, even when no bar is visible. The guide sits at the bottom when the side is unspecified. If the guide is absent, use the safe area.
+
+Build on a Mac with Xcode 27.1 or later and a CLI built from an Exact checkout. There, `exact build ios --sdk simulator` and `exact build ios --sdk device --unsigned` link the whole app with the hatch. The Simulator app is written to `.exact/build/ios/simulator/`.
+
+The prebuilt iOS hosts cannot hold this hatch. With an installed toolchain or `--host-pack`, both builds stop with `build.stamp-refused`. The hatch alone does not make `exact dev ios` [link the whole app](platforms/ios.md#link-the-whole-app-from-a-checkout). It opens this app in its prebuilt development host, which lacks the hatch.
 
 This app passes `exact check` on the web, iOS, Android, macOS and Linux. Earlier iOS versions and the other four hosts use the app's own layout. Windows refuses `hatch` and `data-pane-layout`. To support it too, put the panes in a component and [give Windows its own file](#give-a-platform-its-own-styles) without the two attributes.
 
-`exact check ios` warns (`analyze-arranged-panes`) about an unknown layout name written in the source, a direct child other than `scroll`, or a box that cannot have two panes. In those cases iOS uses the app's own layout. It does the same in an app without `routes`, without warning about the missing `routes`.
+`exact check ios` warns (`analyze-arranged-panes`) about an unknown layout name written in the source, an unsupported pane type, a fixed second pane in a fitted layout, or a box that cannot have two panes. In those cases iOS uses the app's own layout. It does the same in an app without `routes`, without warning about the missing `routes`.

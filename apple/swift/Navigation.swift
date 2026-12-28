@@ -149,6 +149,7 @@ extension SessionView: UINavigationControllerDelegate, UISheetPresentationContro
     #endif
     installing = true
     defer { installing = false }
+    let starts = navigation.isEmpty
     let animateTransitions = shouldAnimateTransition(
       animatePush, in: activeTransitionView, wholeOrInitial: snapshot.header.whole != 0)
     var desiredModals = modalEntryGroups()
@@ -256,6 +257,7 @@ extension SessionView: UINavigationControllerDelegate, UISheetPresentationContro
       }
       nav.view.layoutIfNeeded()
     }
+    if starts { prepareFirstBar(self) }
     layoutEntries()
     if let visit = syncInspector(self, entries) {
       desiredModals.removeAll { $0.entries.first?.visit == visit }
@@ -468,6 +470,7 @@ extension SessionView: UINavigationControllerDelegate, UISheetPresentationContro
     modals.present(
       desired.map { (group: $0.group, outlet: $0.outlet) }, above: modalPresenter(),
       animated: animateTransitions, make: make,
+      onPresented: { interruptPointer(self) },
       onDisplaced: { [weak self] group, nav in self?.clearModalInteractiveState(group, nav) },
       onSettled: { [weak self] in self?.retryPendingDialogs() },
       retry: { [weak self] in self?.presentWaitingModals() })
@@ -1230,6 +1233,7 @@ private func prepareTabFade(_: some UIView, _: UINavigationController, _: UIView
 
 @MainActor private func prepareTabStack(_: some UIView, _: UInt32, _: [ExactSceneEntry]) {}
 func hidesNavigationBar(_: some UIView, _: [ExactSceneEntry]) -> Bool { false }
+@MainActor func prepareFirstBar(_: some UIView) {}
 private func needsFullscreenBackdrop(_: some UIView, _: UInt32) -> Bool { false }
 private func tabBarOwnsOutletHook(_: some UIView, _: UInt32) -> Bool { false }
 private func layoutTabBarHostHook(_: some UIView) {}
@@ -1336,3 +1340,5 @@ func searchDetailStack(_: some UINavigationController, _: [UIViewController]) ->
   if !starting { return page }
   return host.settledTop(nav) === page && nav.presentedViewController == nil ? page : nil
 }
+
+@MainActor private func interruptPointer(_: some AnyObject) {}

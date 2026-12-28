@@ -28,6 +28,18 @@ pub(crate) struct AppleOnly {
 pub(crate) const APPLE_ONLY: &[AppleOnly] = &[
     AppleOnly {
         hosts: IOS,
+        used: exact_core_plan::multiple_dates,
+        site: |sites| sites.multiple_dates,
+        message: "cannot select several dates in one calendar. Remove `multiple` and bind each date input to one string",
+    },
+    AppleOnly {
+        hosts: IOS,
+        used: exact_core_plan::gesture_edges,
+        site: |sites| sites.gesture_edges,
+        message: "cannot defer system gestures. Remove `-exact-defer-system-gestures` outside iOS",
+    },
+    AppleOnly {
+        hosts: IOS,
         used: exact_core_plan::list_only,
         site: |sites| sites.list_only,
         message: "cannot limit a date picker to listed days. Remove `-exact-list-only` and check the chosen day in the change action",
@@ -227,9 +239,10 @@ pub(crate) fn saved_suggestions_refusal(plan: &Plan, target: &str) -> Option<Com
 }
 
 pub(crate) fn reminder_refusal(plan: &Plan, target: &str) -> Option<CompileError> {
-    let message = if !matches!(target, "ios" | "android" | "linux") && local::routed_reminders(plan)
+    let message = if !matches!(target, "ios" | "macos" | "android" | "linux")
+        && local::routed_reminders(plan)
     {
-        format!("Remove tapUrl from scheduleLocal on {target}. Only iOS, Android and Linux open reminder paths.")
+        format!("Remove tapUrl from scheduleLocal on {target}. Only iOS, macOS, Android and Linux open reminder paths.")
     } else {
         // Another target has no `scheduleLocal`, which its own refusal names.
         let shows_at_once = matches!(target, "linux" | "web");
@@ -267,10 +280,9 @@ pub(crate) fn call_refusal(package: &str, operation: &str, target: &str) -> Opti
     }
     let paste = match target {
         "windows" => "let a person paste into a text field",
-        "ios" | "macos" | "android" | "web" => {
-            "always show the button that pastes, and call `readText` from it"
-        }
+        "android" | "web" => "always show the button that pastes, and call `readText` from it",
         "linux" => "follow `clipboardKinds`, which tells whether there is text to paste",
+        // iOS and macOS answer every call.
         _ => return None,
     };
     let copy = match target {
@@ -278,13 +290,13 @@ pub(crate) fn call_refusal(package: &str, operation: &str, target: &str) -> Opti
         _ => "copy the text with `writeText`",
     };
     let (hosts, instead) = match (operation, target) {
-        (WRITE_HTML | WRITE_URL, "web" | "linux") | (CHANGES, "linux") => return None,
-        (WRITE_HTML, "android") | (HAS_WEB_URL, "ios" | "macos") => return None,
+        (WRITE_HTML, "android" | "linux" | "web") => return None,
+        (WRITE_URL, "linux" | "web") | (CHANGES, "linux") => return None,
         (HAS_WEB_URL, _) => ("iOS and macOS", paste),
         (READ_TEXT, "windows") => ("iOS, macOS, Android, Linux and the web", paste),
-        (WRITE_HTML, _) => ("Android, Linux and the web", copy),
-        (WRITE_URL, _) => ("Linux and the web", copy),
-        (CHANGES, _) => ("Linux", paste),
+        (WRITE_HTML, _) => ("iOS, macOS, Android, Linux and the web", copy),
+        (WRITE_URL, _) => ("iOS, macOS, Linux and the web", copy),
+        (CHANGES, _) => ("iOS, macOS and Linux", paste),
         _ => return None,
     };
     let yet = match target {
@@ -297,13 +309,13 @@ pub(crate) fn call_refusal(package: &str, operation: &str, target: &str) -> Opti
     ))
 }
 
-/// The options that `target` cannot honor, with the name of the source whose call passes each.
+/// Options and view properties that `target` cannot honor, with the imported name.
 pub(crate) fn option_refusals<'a>(
     plan: &'a Plan,
     target: &'a str,
 ) -> impl Iterator<Item = (&'a str, String)> {
     use local::clipboard::{EXPIRES_IN, SENSITIVE};
-    plan.modules.iter().flat_map(move |row| {
+    let calls = plan.modules.iter().flat_map(move |row| {
         let call = plan.str(row.declared);
         let options = match local::provider_interface(plan.str(row.package)) {
             CLIPBOARD => &local::CLIPBOARD_OPTIONS[..],
@@ -317,7 +329,7 @@ pub(crate) fn option_refusals<'a>(
                 (option, "ios") if local::media::VIDEO_OPTIONS.contains(&option) => "it works on Android. iOS records with the front camera at 640 × 480 until `stopVideoRecording`".into(),
                 (option, _) if local::media::VIDEO_OPTIONS.contains(&option) => return None,
                 (EXPIRES_IN, "android") => "Android has no expiry to set. From Android 13 the system clears the clipboard by itself after about an hour".into(),
-                (EXPIRES_IN, "ios") => "Exact cannot set an expiry on iOS yet".into(),
+                (EXPIRES_IN, "ios") => return None,
                 (EXPIRES_IN, _) => format!("the clipboard of `{target}` has no expiry"),
                 (SENSITIVE, "ios" | "macos") => format!("Exact cannot mark a copy as sensitive on `{target}` yet. It works on Android. It has no effect on Linux, Windows and the web"),
                 _ => return None,
@@ -325,7 +337,17 @@ pub(crate) fn option_refusals<'a>(
             let name = plan.str(plan.source(row.source).name);
             Some((name, format!("Remove `{option}` from `{call}` on `{target}`: {why}.")))
         })
-    })
+    });
+    let preview = plan.views.iter().find(|v| {
+        matches!(target, "ios" | "android") && plan.str(v.package) == local::MEDIA_PROVIDER
+    });
+    calls.chain(preview.into_iter().flat_map(move |view| {
+        local::media::WEB_VIEW_PROPS.iter().filter_map(move |prop| {
+            uses_view_prop(plan, plan.str(view.tag), prop).then(|| {
+                (local::media::VIEW, format!("Viewfinder supports `{prop}` only on the web. Remove `{prop}` on `{target}` to use the default framing."))
+            })
+        })
+    }))
 }
 
 pub(crate) fn scroll_clip_margin_refusal(target: &str, span: Span) -> Option<CompileError> {
@@ -358,8 +380,14 @@ pub(crate) fn drag_file_refusals(target: &str, sites: &contract_lower::Sites) ->
     }
     let dragged = |path: &contract_lower::DragPath| {
         let text = path.text.as_str();
-        let below = text.strip_prefix("app:/data/");
-        if let Some(below) = below.filter(|_| target == "linux") {
+        let below = text.strip_prefix("app:/data/").or_else(|| {
+            if target == "linux" {
+                None
+            } else {
+                text.strip_prefix("app:/tmp/")
+            }
+        });
+        if let Some(below) = below {
             // What `exact_fs::open_granted_file` opens. The last part of a computed path is open.
             let mut parts = below.split('/');
             if !path.whole {
@@ -371,7 +399,8 @@ pub(crate) fn drag_file_refusals(target: &str, sites: &contract_lower::Sites) ->
         if !path.whole {
             return text.starts_with("assets/")
                 || "assets/".starts_with(text)
-                || target == "linux" && "app:/data/".starts_with(text);
+                || "app:/data/".starts_with(text)
+                || target != "linux" && "app:/tmp/".starts_with(text);
         }
         let ext = text.rsplit_once('.').map_or("", |(_, ext)| ext);
         text.starts_with("assets/")
@@ -381,7 +410,7 @@ pub(crate) fn drag_file_refusals(target: &str, sites: &contract_lower::Sites) ->
     };
     let works = match target {
         "linux" => "`files` takes JPEG and PNG pictures below `assets/`, and files below `app:/data/` by their exact path, without `..`, `%` or `\\`.",
-        _ => "`files` takes JPEG and PNG pictures below `assets/`. Only Linux drags the files that an app keeps in `app:/data/`.",
+        _ => "`files` takes JPEG and PNG pictures below `assets/`, temporary files below `app:/tmp/` and readable files below `app:/data/`. Use an exact path without `..`, `%` or `\\`.",
     };
     let refused = sites.drag_paths.iter().filter(|path| !dragged(path));
     let refused: BTreeMap<_, _> = refused.map(|path| (path.span, path)).collect();
@@ -395,28 +424,6 @@ pub(crate) fn drag_file_refusals(target: &str, sites: &contract_lower::Sites) ->
             )
         })
         .collect()
-}
-
-pub(crate) fn map_user_refusal(
-    plan: &Plan,
-    target: &str,
-    sources: Option<&Sources>,
-) -> Option<CompileError> {
-    if !matches!(target, "ios" | "macos" | "android") || !local::maps::Level::of(plan).has_user() {
-        return None;
-    }
-    let span = sources
-        .and_then(|s| s.map_view()?.map_user)
-        .unwrap_or_default();
-    let error = name_error(
-        "contract-view-prop",
-        format!("`map-user` needs the web. On `{target}`, show the position with a `map-marker`. Use `if page.platform == \"web\":` with the resource `page = exactPage()` to draw `map-user` only on the web."),
-        span,
-    );
-    Some(match sources {
-        Some(sources) => sources.resolve(error),
-        None => error,
-    })
 }
 
 pub(crate) fn max_zoom_refusal(target: &str, span: Span) -> Option<CompileError> {
@@ -478,7 +485,7 @@ pub use exact_core_plan::{binds_dialog, closes_bound_dialog};
 pub(crate) fn can_bind_dialog(target: &str) -> bool {
     matches!(
         target,
-        "web" | "ios" | "macos" | "android" | "linux" | "windows"
+        "web" | "ios" | "macos" | "android" | "linux" | "windows" | "terminal"
     )
 }
 

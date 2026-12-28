@@ -4,12 +4,15 @@
 // per notification center chains to the app's prior delegate (never replaces
 // UIApplication.delegate).
 
+import ExactAppModules
 import ExactModules
 import Foundation
 import UserNotifications
 
 #if os(iOS)
   import UIKit
+#elseif os(macOS)
+  import AppKit
 #endif
 
 /// The start of the identifier of every request that this package adds.
@@ -203,18 +206,8 @@ public func exactValidateNotificationTapUrl(
   return url
 }
 
-private func exactValidateReminderPath(_ raw: String) throws -> String {
-  guard raw.hasPrefix("/"), !raw.hasPrefix("//"), raw.utf8.count <= 2048,
-    !raw.contains("\\"),
-    raw.rangeOfCharacter(from: .whitespacesAndNewlines.union(.controlCharacters)) == nil,
-    let path = raw.split(maxSplits: 1, whereSeparator: { $0 == "?" || $0 == "#" }).first,
-    !exactHasDotSegmentTraversal(String(path))
-  else {
-    throw ModuleCallError.invalidArgument(
-      field: "tapUrl", detail: "Use a declared app path such as /imports/42.")
-  }
-  return raw
-}
+// PushRequest.swift supplies the concrete overload in apps that subscribe.
+private func remoteRequest(_: some NSObject) -> Bool { false }
 
 extension UNNotificationResponse {
   /// The app path that this response opens. Nil for a push, for an action other than the tap
@@ -228,22 +221,6 @@ extension UNNotificationResponse {
     else { return nil }
     return try? exactValidateReminderPath(path)
   }
-}
-
-private func exactHasDotSegmentTraversal(_ path: String) -> Bool {
-  for rawSeg in path.split(separator: "/", omittingEmptySubsequences: false) {
-    let seg = String(rawSeg)
-    if seg == "." || seg == ".." {
-      return true
-    }
-    guard let decoded = seg.removingPercentEncoding else {
-      return true
-    }
-    if decoded == "." || decoded == ".." || decoded.contains("/") || decoded.contains("\\") {
-      return true
-    }
-  }
-  return false
 }
 
 /// The notification center calls a session and its router make.
@@ -335,6 +312,8 @@ public final class ExactNotificationsCenterRouter: NSObject, UNUserNotificationC
     self.prior = prior
     #if os(iOS)
       reminderDelegate = UIApplication.shared.delegate as? UNUserNotificationCenterDelegate
+    #elseif os(macOS)
+      reminderDelegate = NSApp?.delegate as? UNUserNotificationCenterDelegate
     #endif
     super.init()
   }
@@ -406,7 +385,9 @@ public final class ExactNotificationsCenterRouter: NSObject, UNUserNotificationC
     withCompletionHandler completionHandler:
       @escaping @Sendable (UNNotificationPresentationOptions) -> Void
   ) {
-    if let shown = presentation(of: notification.request.identifier) {
+    if !remoteRequest(notification.request),
+      let shown = presentation(of: notification.request.identifier)
+    {
       completionHandler(shown)
     } else if let prior,
       prior.responds(
@@ -428,7 +409,8 @@ public final class ExactNotificationsCenterRouter: NSObject, UNUserNotificationC
     withCompletionHandler completionHandler: @escaping @Sendable () -> Void
   ) {
     let request = response.notification.request
-    if response.exactReminderPath != nil, let reminderDelegate,
+    if remoteRequest(request) || response.exactReminderPath != nil,
+      let reminderDelegate,
       reminderDelegate.responds(
         to: #selector(Self.userNotificationCenter(_:didReceive:withCompletionHandler:)))
     {
@@ -685,6 +667,17 @@ public final class ExactNotificationsSession: ExactNotificationsLocalSlice, @unc
       return (center, claim(ids))
     }
     defer { release(ids, call) }
+    #if os(macOS)
+      // The prompt cannot show in such a run, and macOS would keep the missing answer as a refusal.
+      if ProcessInfo.processInfo.arguments.contains("--exact-background"),
+        let system = target as? UNUserNotificationCenter,
+        await system.notificationSettings().authorizationStatus == .notDetermined
+      {
+        let why = "a run with --exact-background cannot ask. Allow notifications in a normal run."
+        NSLog("Exact refused scheduleLocal: %@", why)
+        throw ModuleCallError.permissionDenied(detail: why)
+      }
+    #endif
     guard try await target.requestAuthorization(options: [.alert, .sound, .badge]) else {
       throw ModuleCallError.permissionDenied(detail: "Notifications are off.")
     }
@@ -719,5 +712,41 @@ public final class ExactNotificationsSession: ExactNotificationsLocalSlice, @unc
       await self.postsDrained()
       if let targetCenter { self.router.detach(proxy, from: targetCenter) }
     }
+  }
+}
+
+final class ExactNotificationsModule: ExactModule {
+  var cancelPush: (() -> Void)?
+  private var session: ExactNotificationsSession?
+  /// Shows reminders in front from the start of the window, also those of an earlier run.
+  private var router: ExactNotificationsCenterRouter? = .attach(
+    to: UNUserNotificationCenter.current())
+
+  private func session(for call: CallContext) -> ExactNotificationsSession {
+    let current =
+      session
+      ?? ExactNotificationsSession(
+        sessionId: call.sessionId, generation: call.generation, allowedSchemes: [], allowedHosts: []
+      )
+    session = current
+    return current
+  }
+
+  func scheduleLocal(
+    context call: CallContext, args: ExactNotifications_ScheduleLocalArgs
+  ) async throws {
+    try await session(for: call).scheduleLocal(context: call, args: args)
+  }
+
+  func withdraw(_ id: String, _ call: CallContext) throws {
+    try session(for: call).cancelLocal(id: id, context: call)
+  }
+
+  override func destroy() {
+    cancelPush?()
+    session?.destroy()
+    session = nil
+    router?.detach(from: UNUserNotificationCenter.current())
+    router = nil
   }
 }

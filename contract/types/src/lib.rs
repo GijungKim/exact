@@ -97,7 +97,7 @@ pub mod strings;
 pub mod url;
 mod uses;
 mod vnext;
-pub use vnext::visit_scoped;
+pub use vnext::{visit_commands, visit_scoped};
 
 use checks::check_shape_cycles;
 use contract_syntax::{
@@ -1125,7 +1125,7 @@ fn check_with_sites(
         }
     }
     sink.surfaces = capture_sites.then(BTreeMap::new);
-    for e in tasks::starts_from_request(&expanded) {
+    for e in tasks::starts_from_request(&called.components, &expanded) {
         sink.push(e);
     }
     // A comparison in the expanded root is judged where it was written.

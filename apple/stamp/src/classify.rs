@@ -445,6 +445,9 @@ pub(crate) fn classify_and_compile(
         if manifest.runs_at_launch() {
             standalone("app_launch_unsupported", "app.launch support");
         }
+        if local::subscribes_to_push(&plan) {
+            standalone("push_unsupported", "support for `subscribePush`");
+        }
         if local::routed_reminders(&plan) {
             standalone(
                 "reminder_path_unsupported",
@@ -742,6 +745,7 @@ fn classify_native_key(
 ) {
     let list = value.as_array();
     let (kind, detail) = match key {
+        "quiet_push_when_shown" if value == false => return,
         "frame_health" if !manifest.frame_health_core() => return,
         "rust" if manifest.rust_mode("ios", true).ok() == Some("off") => return,
         "color_scheme_dark" if value.get("icons").is_none() => return,
@@ -887,7 +891,7 @@ fn contract_reason(out: &mut Vec<NativeReason>, kind: &str, detail: impl Into<St
 
 pub const TOUCH_ACTION_HINT: &str = r#"Use a literal `touch-action` value. "auto" leaves scrolling to UIKit, "none" blocks it, "pan-x" allows left and right, and "pan-y" allows up and down."#;
 
-pub const WRAP_HINT: &str = "Write a literal `overflow-wrap=\"anywhere\"` or `\"break-word\"` on the outermost `text` of the paragraph.";
+pub const WRAP_HINT: &str = "Write a literal `overflow-wrap=\"anywhere\"` or `\"break-word\"` on the outermost `text` of the paragraph. In a button, that is a `text` inside it.";
 
 pub fn style_binding(plan: &Plan, site: u32, name: &str) -> Option<BindingsId> {
     let style = StyleId::from_name(name)?;
@@ -938,6 +942,13 @@ fn classify_plan(
     template: &HostTemplate,
     reasons: &mut Vec<NativeReason>,
 ) -> Result<(), StampError> {
+    if !template.show_picker && exact_core_plan::any_command(plan, |name, _| name == "showPicker") {
+        contract_reason(
+            reasons,
+            "show_picker_unlinked",
+            "For showPicker, update the iOS host pack or build the app from source.",
+        );
+    }
     if let Some(message) = crate::popovers::inspect(plan, |_, _| false).message() {
         contract_reason(reasons, "uikit_popover_unsupported", message);
     }

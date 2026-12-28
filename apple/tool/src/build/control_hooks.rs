@@ -240,7 +240,10 @@ impl SwiftHooks {
         let flag =
             |name, value| format!("@inline(__always) func links{name}() -> Bool {{ {value} }}\n");
         swift_sources! { out;
-            self.file_picker => [&flag("FileCancel", self.file_cancel)];
+            self.file_picker => [
+                &flag("FileCancel", self.file_cancel),
+                &flag("FileError", self.file_error)
+            ];
             self.slider || self.stepper => [&flag("SliderText", self.slider_text)];
             self.slider => [
                 &flag("SliderNeutral", self.slider_neutral),
@@ -340,6 +343,11 @@ impl SwiftHooks {
         let mut factories = String::new();
         let mut faces = String::new();
         let mut pickers = Vec::new();
+        if self.date_picker.multiple {
+            pickers.push("child is SceneMultipleDates".into());
+            types.push_str("  case SceneKind.date.rawValue where ((view.snapshot?.row(node.node, .formcontrol) as ExactSceneFormControl?)?.flags ?? 0) & 64 != 0: return SceneMultipleDates.self\n");
+            faces.push_str("  case SceneKind.date.rawValue where view.views[id] is SceneMultipleDates: (view.views[id] as? SceneMultipleDates)?.apply(view, id)\n");
+        }
         for (_, flags, class) in variants {
             let _ = writeln!(types, "  case SceneKind.select.rawValue where (view.snapshot?.row(node.node, .formcontrol) as ExactSceneFormControl?)?.flags == {flags}: return {class}.self");
             let _ = writeln!(
@@ -465,11 +473,12 @@ impl SwiftHooks {
 }
 
 pub(crate) fn markdown_source(plan: &exact_plan::Plan, textarea: bool, reloadable: bool) -> bool {
-    textarea && (reloadable || crate::selection::markdown_menu(plan))
+    textarea && (reloadable || crate::selection::markdown_editor(plan))
 }
 
 pub(crate) fn link_markdown(
     markdown: bool,
+    atoms: bool,
     moves: bool,
     sources: &mut Vec<std::path::PathBuf>,
     header: &mut String,
@@ -481,6 +490,8 @@ pub(crate) fn link_markdown(
             sources.push(crate::root().join("apple/selection/BlockMove.swift"));
             sources.push(crate::root().join("apple/swift/BlockMoves.swift"));
         }
+    }
+    if markdown || atoms {
         header.push_str(include_str!("../../../include/Markdown.h"));
     }
 }

@@ -55,8 +55,8 @@ component App
   `"unchanged"`, `"interrupted"`, `"superseded"` or `"removed"`.
 - `scrollTop=y` on a scroller moves it only when `y` changes, so a second "top" does
   nothing; `scroll=moved` reports the offset (`action moved(x: number, y: number)`),
-  also when `scrollIntoView` or a new layout moved it. Only a finger sends
-  `scrolldragstart` (iOS, Android).
+  also when `scrollIntoView` or a new layout moved it. A person scrolling sends
+  `scrolldragstart` (iOS, Android, macOS).
 - To rest on a card or a page, use `scroll-snap-type` and `scroll-snap-align`
   (`contract vocab snap`).
 
@@ -556,7 +556,8 @@ component App
         text "Log"
 ```
 
-- Store `at`. The timer reads milliseconds since launch, which restart at zero.
+- Store `at`. The timer reads milliseconds since launch, which restart at zero and, on
+  Linux and in most browsers, leave out the time that the device sleeps. `at` counts it.
   Tick every minute for a date, every second for a clock. The current `utcOffset`
   follows daylight saving and zone changes.
 - In tests, pin `epoch "2026-03-15T06:30:00Z"` and `time-zone "America/Los_Angeles"`.
@@ -587,10 +588,10 @@ component App
 
 - A number, string, bool or record of these, or an option or list of one. Changing a kept
   record's fields starts the state from its declared value. JSON over 256 KiB (64 KiB on the
-  web) is not saved, and only the log says so: bound a list. Keep data that must survive in
-  a source (`contract vocab files-and-grants`). Only the root's state persists. A test's
-  `reload` relaunches on the same store; so does a drive with `--storage s1` (on the web,
-  with `--keep-storage` too).
+  web) is not saved; only the log says so. Bound lists. Keep data that must survive in a
+  source (`contract vocab files-and-grants`). Only the root persists. A test's `reload`
+  keeps the store; so does a drive with `--storage s1` (web: and `--keep-storage`).
+- The action statement `forget units` removes it (web, Linux).
 
 More: `contract vocab persisted-setting`
 
@@ -1673,9 +1674,11 @@ the keyboard and assistive technology reach it.
 `-exact-menu="selection only"` shows the action in that menu alone. The page has no button and no
 gap for it, and Tab and VoiceOver do not find one there. VoiceOver reads the action in the menu.
 Give the button `aria-keyshortcuts` when a person with a hardware keyboard needs the action often.
-Set `disabled` to dim the action in the menu. To remove it, put the field and the button together
-inside `if`: an `if` around the button alone is refused. A Contract test taps the button by its
-`testId`. Without `only`, a button that `display="none"` hides is not in the menu either.
+Set `disabled` to dim the action in the menu. To leave it out while the selection does not suit it,
+write a condition: `display=(last <= 2 ? "flex" : "none")`, with `last` from the field's
+`selectionchange`. Its shortcut does nothing then, and the field stays as it is. An `if` around the
+button alone is refused. A Contract test taps the button by its `testId`. Without `only`, a button
+that `display="none"` hides is not in the menu either.
 
 The menu offers the action while the field has one unbroken selection and no input method is
 composing. Choosing it runs `press` if the field still has the same text and selection. The handler
@@ -1780,7 +1783,7 @@ component App
   that the other record ends the range: `for card in [current] key=card.id`, with the field in it.
 - A password field gives no range. Other hosts refuse the type with `lower-text-range`.
 
-`selectionchange` runs only when a selection changes. On the web, iOS and macOS, `then=` on
+`selectionchange` runs only when a selection changes. On the web, iOS, macOS and Linux, `then=` on
 `setSelectionRange` runs an action once for each call, also when the field already had the range.
 The action takes the values you pass, then `outcome: string, start: number, end: number`.
 
@@ -2176,8 +2179,14 @@ names: qr, qr code, qr-code, qrcode, barcode, barcodes, scan, scanner, webcam, t
 
 Contract has no camera tag. A camera is a view of a package.
 
-- For a live picture on iOS, macOS and the web, run `exact module install camera`. It adds
+- For a live picture on iOS, macOS, Android and the web, run `exact module install camera`. It adds
   `requestCamera()` and the view `camera-preview` as `local/camera`.
+  Its `shutter` command holds a picture in the view for review. `retake` discards it
+  and resumes the preview. On Android, approve `android.permission.CAMERA` in
+  `android.permissions`.
+- To show the camera and take a photo on iOS, Android or the web, list `@exact/media` in
+  `packages` and write `use Viewfinder as camera-view, takePhoto from "@exact/media"`.
+  Set `facingMode="user"` for the front camera.
 - To read a QR code or barcode from the live picture on iOS, Android and the web, list
   `@exact/barcode-scanner` in `packages` and import its view `barcode-scanner`. `facing="user"`
   scans with the front camera.

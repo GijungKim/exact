@@ -83,6 +83,8 @@ pub(crate) struct Selection {
     module_command: bool,
     pub(crate) scheme: bool,
     pub(crate) locale: bool,
+    /// `forget`, which removes a kept value.
+    pub(crate) forgets: bool,
     pub(crate) root_font: bool,
     haptic: bool,
     /// `motion(transition="none")`, which ends the transitions that its update starts.
@@ -208,6 +210,9 @@ fn unlowered(name: &str) -> String {
             "the web does not run {name}. {}",
             crate::events::CANVAS_FILE
         );
+    }
+    if let Some(repair) = exact_core_plan::lists::repair_for(&format!("command.{name}")) {
+        return format!("the web does not run {name}. {repair}");
     }
     format!(
         "browser Command {name} needs its declared web lowering; use a supported browser command"
@@ -365,6 +370,17 @@ pub(crate) fn reaches_command(plan: &Plan, name: &str) -> bool {
     reached(plan, command_roots(plan)).any(|op| op == name)
 }
 
+/// Whether the page can run `saveFile(id, path, name)`, which the app's own module answers. The
+/// form that saves a text has four arguments.
+pub(crate) fn saves_file(plan: &Plan) -> bool {
+    let mut reached = crate::active::walk(plan, command_roots(plan)).into_iter();
+    reached.any(|op| {
+        op.op == Opcode::Command
+            && op.args[1] == 3
+            && plan.str(exact_plan::StrId(op.args[0] as u32)) == "saveFile"
+    })
+}
+
 /// A command can scroll before the frame that places a new page. The turn then marks what the
 /// command moved, and the frame leaves it there.
 pub(crate) fn scrolls_placed(plan: &Plan) -> bool {
@@ -422,6 +438,10 @@ pub(crate) fn selected<'a>(plan: &'a Plan) -> &'a Selection {
                 "setMode" => seen.window = true,
                 "setScheme" => seen.scheme = true,
                 "setLocale" => seen.locale = true,
+                exact_plan::FORGET => {
+                    seen.browser = true;
+                    seen.forgets = true;
+                }
                 "openWindow" => seen.open_window = true,
                 "postMessage" if plan.facts.worlds.enabled() => seen.post_message = true,
                 "sendGameMessage" => seen.game_message = true,
@@ -584,6 +604,7 @@ pub(crate) fn needs_activation(plan: &Plan, name: &str) -> bool {
             | "setScheme"
             | "setLocale"
             | "setRootFontSize"
+            | exact_plan::FORGET
             | "haptic"
             | "motion"
             | "showModal"
@@ -760,6 +781,10 @@ pub(crate) fn lower(
         };
         return Ok(format!("setLocale({tag});"));
     }
+    // The store before it takes the key away (`web_persist::forget`).
+    if name == exact_plan::FORGET {
+        return Ok(String::new());
+    }
     if name == "setMode" {
         let [axis, value] = args else {
             return Err("setMode needs an axis and a value".into());
@@ -829,7 +854,12 @@ pub(crate) fn lower(
         }
         ("share", args) => return crate::outbound::share(plan, args),
         ("copyText", [text]) if plan.facts.modules.copies => {
-            return Ok(format!("browserCommands.push([copyText,{text}]);"))
+            if crate::admission::auth::declared(plan) {
+                return Ok(format!(
+                    "browserCommands.push([text=>{{if(!accountHold)copyText(text)}},{text}]);"
+                ));
+            }
+            return Ok(format!("browserCommands.push([copyText,{text}]);"));
         }
         ("copyText", _) => {
             return Err("`copyText(value)` needs the `clipboard.write` grant in app.json.".into())
@@ -1015,6 +1045,7 @@ impl Selection {
             || self.module_command
             || self.root_font
             || self.locale
+            || self.forgets
             || self.haptic
             || self.still
             || self.sounds

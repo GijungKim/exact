@@ -292,6 +292,9 @@ pub struct TerminalNodeMeta {
     pub paragraph: Option<ParagraphFacts>,
     pub snap: Option<SnapFacts>,
     pub motion: Option<Box<crate::MotionStyle>>,
+    /// The declaration gives this node a color of its own, which can equal the one around it.
+    /// Read only in an app with motion.
+    pub own_ink: bool,
     /// The looks with the keyboard's focus and while pressed. Their rows name no node.
     #[cfg(not(any(target_os = "ios", target_os = "android", exact_no_scene_colours)))]
     pub held: Option<Box<HeldLooks>>,
@@ -307,6 +310,15 @@ pub struct PointerHandlers {
     pub moves: bool,
     pub up: bool,
     pub cancel: bool,
+    /// `touch-action="none"`: a finger on the element scrolls nothing.
+    pub keeps_touch: bool,
+}
+
+#[cfg(feature = "pointer-events")]
+impl PointerHandlers {
+    pub fn any(self) -> bool {
+        self.down || self.moves || self.up || self.cancel
+    }
 }
 
 /// A mouse over an element, in layout pixels.
@@ -376,6 +388,29 @@ pub enum AudioEvent {
     DurationChange(f64),
 }
 
+/// The source of a Markdown text. A host reads it only when it draws the text.
+#[cfg(feature = "markdown-pieces")]
+#[derive(Clone, Debug, PartialEq)]
+pub struct MarkdownText {
+    source: String,
+    transform: u8,
+}
+
+#[cfg(feature = "markdown-pieces")]
+impl MarkdownText {
+    pub(super) fn new(row: &TextNode, style: &exact_core::style_ir::ComputedStyle) -> Self {
+        Self {
+            source: row.text.with_str(|text| text.into()),
+            transform: style.text_transform(),
+        }
+    }
+
+    /// The styled runs that the text shows.
+    pub fn pieces(&self) -> Vec<exact_markdown::Piece> {
+        carried::markdown_pieces(&self.source, self.transform)
+    }
+}
+
 /// Companion snapshot locked to a specific `exact_scene::Revision` sequence number.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct TerminalCompanion {
@@ -391,6 +426,9 @@ pub struct TerminalCompanion {
     /// Requested speed for elements with an explicit playbackRate.
     #[cfg(feature = "desktop-audio")]
     pub audio_rate: BTreeMap<u32, f64>,
+    /// Each Markdown text. Its `Text` row holds the words it shows without their looks.
+    #[cfg(feature = "markdown-pieces")]
+    pub markdown: BTreeMap<u32, MarkdownText>,
     pub insets: BTreeMap<u32, [f32; 4]>,
     pub scopes: BTreeMap<u32, exact_core_plan::paint::ColourScope>,
 }

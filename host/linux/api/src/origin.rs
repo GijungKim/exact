@@ -39,7 +39,7 @@ pub(super) fn validated(
         || (!linked && !p.modules.is_empty())
         || p.sources.iter().any(|s| {
             let name = p.str(s.name);
-            !matches!(name, "exactTime" | "exactViewport")
+            !matches!(name, "exactTime" | "exactViewport" | "exactSurface")
                 && !(linked && p.module_named(name).is_some())
                 && (!scripted || exact_plan::host_owned_source(name))
         })
@@ -47,18 +47,28 @@ pub(super) fn validated(
     {
         return Err("Linux requires a device-local origin with its own app id".into());
     }
-    presentation(&envelope)?;
+    let part = match (linked, scripted) {
+        (true, _) => "Rust packages",
+        (_, true) => "a collection and app.ts",
+        _ => "a collection",
+    };
+    presentation(&envelope, part)?;
     Ok(envelope)
 }
 
-pub(super) fn presentation(envelope: &CollectionPlan) -> Result<(), String> {
+/// `part` names what chose the window in a refusal.
+pub(super) fn presentation(envelope: &CollectionPlan, part: &str) -> Result<(), String> {
     let p = envelope.plan();
+    if super::interactions(p, false).drags {
+        return Err(super::motion::no_drags(part));
+    }
     for site in &envelope.declaration().sites {
         desktop_links().check_code(p, site.argument)?;
     }
     for node in p.nodes.iter() {
         use exact_plan::EventKind::*;
         let field = NodeType::from_wire(node.node_type) == Some(NodeType::TextInput);
+        let canvas = NodeType::from_wire(node.node_type) == Some(NodeType::Canvas);
         let prop = |id: PropId| {
             node.bindings
                 .iter()
@@ -101,12 +111,15 @@ pub(super) fn presentation(envelope: &CollectionPlan) -> Result<(), String> {
         }
         for event in node.handlers.iter().map(|i| p.handler(i).event) {
             match event {
-                Press | Input | Change | Scroll | Focusin | Focusout => {}
+                Press | Input | Change | Scroll | Focusin | Focusout | Intersect => {}
                 Contextmenu if presenter::COLLECTION_MENUS => {}
                 #[cfg(feature = "providers")]
                 Navigate if exact_module_schema::local::routed_reminders(p) => {}
-                Hover | Pointerdown | Pointerup | Pointercancel if cfg!(feature = "commands") => {}
+                Hover | Pointerdown | Pointermove | Pointerup | Pointercancel
+                    if cfg!(feature = "commands") => {}
                 Cancel | Close if cfg!(feature = "commands") && tag("dialog") => {}
+                // `surfaces::admit` checks the canvas.
+                Message | Error if canvas => {}
                 Cancel | Error
                     if cfg!(feature = "commands") && exact_core_plan::file_input(p, &node) => {}
                 Focus | Blur if field => {}
@@ -166,7 +179,7 @@ pub(super) fn window(plan: &Plan) -> bool {
     commands(plan) || presenter::COLLECTION_MENUS && (presenter::pointed_menus(plan) || menus(plan))
 }
 
-/// Earlier collection presenters ignored the second handler on a two-handler field.
+/// These actions need the identity of the presentation that showed the element.
 pub fn field_actions(plan: &Plan) -> bool {
     use exact_plan::EventKind::*;
     field_groups(plan)
@@ -175,6 +188,7 @@ pub fn field_actions(plan: &Plan) -> bool {
             handles(Focus)
                 || handles(Blur)
                 || handles(Submit)
+                || handles(Intersect)
                 || (handles(Input) && handles(Change))
         })
 }
@@ -186,12 +200,21 @@ pub fn describe(root: &Path, bytes: Vec<u8>, dev: bool) -> Result<(App, Plan), S
 }
 
 pub fn decode(bytes: &[u8]) -> Result<(App, CollectionPlan), String> {
+    decode_window::<false>(bytes)
+}
+
+/// As [`decode`], in the presenter with a player.
+pub fn decode_moving(bytes: &[u8]) -> Result<(App, CollectionPlan), String> {
+    decode_window::<true>(bytes)
+}
+
+fn decode_window<const MOTION: bool>(bytes: &[u8]) -> Result<(App, CollectionPlan), String> {
     let (mut header, payload) = unpack(bytes)?;
     let envelope = plan(payload)?;
     header.app.payload = Some(Payload::Device(payload.to_vec()));
     Ok((
         // plan() checked every collection source and excluded other data providers.
-        validate_header::<false, false>(header, envelope.plan())?,
+        validate_header::<MOTION, false>(header, envelope.plan())?,
         envelope,
     ))
 }

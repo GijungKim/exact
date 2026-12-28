@@ -14,7 +14,9 @@ struct ExactSceneTextColour {
 enum SceneFlag {
   static let disabled: UInt32 = 1
   static let authoredInert: UInt32 = 2
+  static let layoutRtl: UInt32 = 4
 }
+func languageTag(_ scene: Snapshot, _ id: UInt32) -> String? { scene.language }
 enum SceneKind: UInt32 { case box }
 func suggestion(_ scene: Snapshot, _ id: UInt32) -> String {
   scene.history != nil && (id == 7 || id == 11) ? "days" : ""
@@ -40,6 +42,7 @@ final class Snapshot {
   var authority = NSObject()
   var generation: UInt32 = 1
   var day = ""
+  var language: String?
   var blocked = false
   var limits: ExactSceneFormControl?
   var history: [String]?
@@ -72,7 +75,8 @@ final class Snapshot {
       && flags & SceneFlag.disabled == 0
   }
 }
-enum SceneNativeEvent { case controlinput, controlchange, filecancel }
+enum SceneNativeEvent { case controlinput, controlchange, filecancel, fileerror }
+func linksFileError() -> Bool { true }
 func linksFileCancel() -> Bool { true }
 func registerPickedFiles(_ host: SessionView, _ directory: URL, _ paths: [(String, String)]) {}
 final class SessionView {
@@ -83,6 +87,11 @@ final class SessionView {
   weak var timeAuthority: NSObject?
   weak var fileAuthority: NSObject?
   var fileRevisions = [UInt64]()
+  var announcements = [String]()
+  func post(notification: UIAccessibility.Notification, argument: Any?) {
+    precondition(notification == .announcement)
+    announcements.append(argument as! String)
+  }
   var acceptedEvents = 2
   func postNativeInput(_ target: NativeTarget, _ kind: SceneNativeEvent, value: String) -> Bool {
     precondition(target.target.generation == snapshot?.generation)
@@ -100,10 +109,12 @@ final class SessionView {
     events.append(value.isEmpty ? "\(kind)" : "\(kind) \(value)")
     return events.count <= acceptedEvents
   }
-  func runPosted(shown: Bool, activation: Bool) {
+  func runPosted(shown: Bool, activation: Bool, completion: ((Bool) -> Void)? = nil) {
     turns += 1
-    precondition(shown && (events == ["filecancel"] || events.count == 2))
+    precondition(
+      shown && (events == ["filecancel"] || events == ["fileerror"] || events.count == 2))
     precondition(activation == (events.count == 2))
+    completion?(true)
   }
 }
 
@@ -198,6 +209,15 @@ final class RecordingSelection: UICalendarSelectionSingleDate {
     scene.day = day
     picker.apply(host, 7)
   }
+  func checkArabic(_ view: UIView, _ locale: Locale?) {
+    if locale?.language.languageCode?.identifier != "ar" { report("Wrong picker language") }
+    if view.effectiveUserInterfaceLayoutDirection != .rightToLeft {
+      report("Wrong picker direction")
+    }
+    if #available(iOS 17, *), view.traitCollection.layoutDirection != .rightToLeft {
+      report("Wrong picker direction")
+    }
+  }
   func checkTime() async {
     let time = SceneTimePicker()
     time.frame = picker.frame
@@ -279,9 +299,14 @@ final class RecordingSelection: UICalendarSelectionSingleDate {
     precondition(time.configuration?.image == nil && time.titleLabel?.window != nil)
     precondition(time.titleLabel?.text == time.configuration?.title)
     precondition(time.accessibilityValue == time.titleLabel?.text)
+    scene.language = "ar"
+    scene.flags = SceneFlag.layoutRtl
     update("13:30")
     precondition(time.titleLabel?.text != nil && time.accessibilityValue == time.titleLabel?.text)
-    let (_, _, saved) = await openTime()
+    let (arabic, _, saved) = await openTime()
+    checkArabic(arabic, arabic.locale)
+    scene.language = nil
+    scene.flags = 0
     update("")
     await wait { self.owner.presentedViewController == nil }
     empty()
@@ -475,7 +500,8 @@ final class RecordingSelection: UICalendarSelectionSingleDate {
     try bytes.write(to: source)
     let directory = root.appendingPathComponent("picked")
     enum Outcome: CaseIterable {
-      case delivered, replaced, disabled, inert, refused, inputOnly, failed, removedDuringFailure
+      case delivered, replaced, disabled, inert, refused, inputOnly
+      case failed, retry, unhandled, removedDuringFailure, replacedDuringFailure
     }
     for outcome in Outcome.allCases {
       let turns = host.turns
@@ -486,6 +512,10 @@ final class RecordingSelection: UICalendarSelectionSingleDate {
       case .inputOnly: host.acceptedEvents = 1
       default: host.acceptedEvents = 2
       }
+      let fails = [.failed, .unhandled, .removedDuringFailure, .replacedDuringFailure].contains(
+        outcome)
+      scene.limits = .init(flags: outcome == .unhandled ? 32 : 32 | 64 | 256, min: 0, max: 0)
+      host.announcements.removeAll()
       let active = await openFile(from: sheet)
       if outcome == .delivered {
         file.removeFromSuperview()
@@ -495,16 +525,17 @@ final class RecordingSelection: UICalendarSelectionSingleDate {
       file.documentPickerWasCancelled(removed)
       precondition(sheet.presentedViewController === active && host.events.isEmpty)
       let title = file.currentTitle
-      let fails = outcome == .failed || outcome == .removedDuringFailure
-      let url = fails ? root.appendingPathComponent("missing.txt") : source
-      file.documentPicker(active, didPickDocumentsAt: [url])
+      let second = root.appendingPathComponent("private.txt")
+      if outcome == .retry { try bytes.write(to: second) }
+      let urls = fails || outcome == .retry ? [source, second] : [source]
+      file.documentPicker(active, didPickDocumentsAt: urls)
       active.dismiss(animated: false)
       file.documentPicker(active, didPickDocumentsAt: [source])
       file.documentPickerWasCancelled(active)
       // Advance the scene before the copy can return to the main actor.
       scene.header.revision += 3
       scene.authority = NSObject()
-      if outcome == .replaced { scene.generation += 1 }
+      if outcome == .replaced || outcome == .replacedDuringFailure { scene.generation += 1 }
       if outcome == .removedDuringFailure { reuseBeforeApply() }
       scene.blocked = outcome == .inert
       scene.flags = outcome == .disabled ? SceneFlag.disabled : 0
@@ -512,8 +543,16 @@ final class RecordingSelection: UICalendarSelectionSingleDate {
       precondition(host.fileAuthority != nil)
       await wait { self.host.fileAuthority == nil }
       if fails {
-        precondition(host.events.isEmpty && host.turns == turns)
-        precondition((file.currentTitle != title) == (outcome == .failed))
+        if file.currentTitle != title || file.accessibilityLabel != title {
+          report("Failed copy changed the label")
+        }
+        let expected = outcome == .failed ? ["fileerror"] : []
+        if host.events != expected || host.turns != turns + expected.count {
+          report("Wrong file error delivery")
+        }
+        precondition(host.fileRevisions == (expected.isEmpty ? [] : [scene.header.revision]))
+        let message = CocoaError(.fileReadUnknown).localizedDescription
+        precondition(host.announcements == (outcome == .unhandled ? [message] : []))
       } else if outcome == .replaced || outcome == .disabled || outcome == .inert {
         precondition(host.events.isEmpty && host.turns == turns)
         scene.blocked = false
@@ -525,15 +564,22 @@ final class RecordingSelection: UICalendarSelectionSingleDate {
         let revision = scene.header.revision
         if host.fileRevisions != [revision, revision] { report("Stale import revision") }
         let parts = payload.components(separatedBy: "\0")
-        precondition(parts.count == 4 && parts[0].hasPrefix("app:/tmp/picked/"))
+        precondition(parts.count == 4 * urls.count && parts[0].hasPrefix("app:/tmp/picked/"))
         precondition(parts[1] == source.lastPathComponent && parts[3] == String(bytes.count))
         if host.acceptedEvents > 0 {
           let copy = root.appendingPathComponent(String(parts[0].dropFirst("app:/tmp/".count)))
           let saved = try Data(contentsOf: copy)
           precondition(saved == bytes)
+          if outcome == .retry {
+            precondition(parts[5] == second.lastPathComponent)
+            let retried = try Data(
+              contentsOf: copy.deletingLastPathComponent().appendingPathComponent("1"))
+            precondition(retried == bytes)
+          }
           try manager.removeItem(at: copy.deletingLastPathComponent())
         }
       }
+      if outcome == .retry { try manager.removeItem(at: second) }
       await wait { (try? manager.contentsOfDirectory(atPath: directory.path)) == [] }
     }
 
@@ -565,6 +611,10 @@ final class RecordingSelection: UICalendarSelectionSingleDate {
   }
   func run() async {
     await wait { self.picker.window != nil }
+    if CommandLine.arguments.contains("--multiple-only") {
+      await checkMultiple()
+      report("Calendar checks passed")
+    }
     if CommandLine.arguments.contains("--history-only") {
       await checkHistory()
       report("Calendar checks passed")
@@ -577,6 +627,83 @@ final class RecordingSelection: UICalendarSelectionSingleDate {
     }
     try! await checkFiles()
     report("Calendar checks passed")
+  }
+  func checkMultiple() async {
+    let days = SceneMultipleDates()
+    days.tag = 7
+    host.views[7] = days
+    days.frame = CGRect(x: 10, y: 100, width: 350, height: 360)
+    owner.view.addSubview(days)
+    func zone(_ name: String) {
+      setenv("TZ", name, 1)
+      NSTimeZone.resetSystemTimeZone()
+      precondition(TimeZone.current.identifier == name)
+      NotificationCenter.default.post(name: .NSSystemTimeZoneDidChange, object: nil)
+    }
+    func selected() -> [String] {
+      let selection = days.selectionBehavior as! UICalendarSelectionMultiDate
+      let limits = PickerValue(.day, text: "", bounds: scene.limits)
+      return selection.selectedDates.compactMap(limits.selectedDay).sorted()
+    }
+    zone("America/Los_Angeles")
+    scene.day = "1582-10-15"
+    days.apply(host, 7)
+    precondition(selected() == [scene.day] && host.events.isEmpty)
+    scene.generation += 1
+    scene.limits = .init(flags: 64 | 24, min: 20520, max: 20545)
+    scene.day = "2026-03-08"
+    days.apply(host, 7)
+    days.setVisibleDateComponents(DateComponents(year: 2026, month: 4), animated: false)
+    scene.day = "2026-03-08,2026-04-02"
+    days.apply(host, 7)
+    precondition(
+      days.visibleDateComponents.month == 4 && selected() == ["2026-03-08", "2026-04-02"])
+    let before = days.selectionBehavior
+    setenv("EXACT_NEXT_DAY", "1", 1)
+    days.apply(host, 7)
+    if days.visibleDateComponents.month != 4 || days.selectionBehavior !== before {
+      report("Midnight reset the calendar")
+    }
+    zone("Pacific/Kiritimati")
+    await wait { days.timeZone == .current && days.calendar.timeZone == .current }
+    precondition(
+      days.availableDateRange == PickerValue(.day, text: "", bounds: scene.limits).availableDays)
+    if days.visibleDateComponents.month != 4 { report("A time zone change moved the calendar") }
+    precondition(selected() == ["2026-03-08", "2026-04-02"])
+    scene.day = ""
+    days.apply(host, 7)
+    precondition(days.visibleDateComponents.month == 4 && selected().isEmpty && host.events.isEmpty)
+    let selection = days.selectionBehavior as! UICalendarSelectionMultiDate
+    let april = DateComponents(year: 2026, month: 4, day: 2)
+    host.acceptedEvents = 0
+    selection.setSelectedDates([april], animated: false)
+    days.multiDateSelection(selection, didSelectDate: april)
+    precondition(host.events == ["controlinput 2026-04-02", "controlchange 2026-04-02"])
+    precondition(host.turns == 0)
+    if !selected().isEmpty { report("A refused day stayed selected") }
+    scene.blocked = true
+    days.apply(host, 7)
+    precondition(!days.isUserInteractionEnabled)
+    // Every revision writes the authored opacity again.
+    for _ in 0..<2 { days.alpha = 0.5 }
+    if abs(days.alpha - 0.225) > 0.001 { report("Inert calendar lost its dimming") }
+    days.alpha = 1
+    if !days.isAccessibilityElement { report("Inert calendar exposed its days") }
+    precondition(days.accessibilityTraits.contains(.notEnabled))
+    if #available(iOS 17.0, *) { precondition(days.automationElements?.isEmpty == true) }
+    scene.blocked = false
+    days.apply(host, 7)
+    precondition(days.alpha == 1 && days.isUserInteractionEnabled)
+    // No Gregorian day lies between these limits, which name the days skipped in October 1582.
+    let limits = scene.limits
+    scene.limits = .init(flags: 64 | 24, min: -141437, max: -141428)
+    days.apply(host, 7)
+    // The applier enables each node that is neither disabled nor inert.
+    days.isUserInteractionEnabled = true
+    if days.isUserInteractionEnabled || days.alpha == 1 { report("Empty range stayed active") }
+    scene.limits = limits
+    days.apply(host, 7)
+    precondition(days.alpha == 1 && days.isUserInteractionEnabled)
   }
   func checkHistory() async {
     host.events.removeAll()
@@ -672,6 +799,15 @@ final class RecordingSelection: UICalendarSelectionSingleDate {
     await cancel()
     picker.dateSelection(first, didSelectDate: today)
     precondition(host.events.isEmpty)
+    scene.language = "ar"
+    scene.flags = SceneFlag.layoutRtl
+    update("2024-02-29")
+    _ = await open()
+    let calendar = owner.presentedViewController!.view as! UICalendarView
+    checkArabic(calendar, calendar.locale)
+    await cancel()
+    scene.language = nil
+    scene.flags = 0
     update("2024-02-29")
     precondition(picker.configuration?.image == nil && picker.configuration?.title != nil)
     precondition(picker.accessibilityValue == picker.configuration?.title)
@@ -755,6 +891,18 @@ final class RecordingSelection: UICalendarSelectionSingleDate {
     picker.sendActions(for: .primaryActionTriggered)
     precondition(owner.presentedViewController == nil && host.events.isEmpty)
     scene.limits = nil
+    for (year, month) in [(1582, 10), (1582, 11), (1583, 3)] {
+      scene.language = month == 11 ? "en-GB" : nil
+      let day = String(format: "%04d-%02d-15", year, month)
+      update(day)
+      let saved = await open()
+      let days = owner.presentedViewController!.view as! UICalendarView
+      precondition(
+        days.visibleDateComponents.year == year && days.visibleDateComponents.month == month)
+      precondition(days.calendar.firstWeekday == Calendar.current.firstWeekday)
+      precondition(saved.selectedDate?.day == 15 && host.events.isEmpty)
+      await cancel()
+    }
     update("1582-10-10")
     let cutover = await open()
     precondition(cutover.selectedDate == nil)

@@ -19,7 +19,7 @@ nothing.
 | `exactDelivery` | Build fields | Yes | Build fields | Build fields | Yes | No |
 | `openURL` | Yes | Yes | Standalone only | Yes | No | Yes |
 | `share` | Yes | Yes | Standalone only | Yes | No | No |
-| `copyText` | Not with account operations | Not with a canvas drawn in Rust | Yes | Not with a `collection` | [Plain and module apps](#copy-text) | Yes |
+| `copyText` | Yes | Not with a canvas drawn in Rust | Yes | Not with a `collection` | [Not with every window](#copy-text) | Yes |
 | [`copyImage`](#copy-a-picture) | No | Not with a `collection` or a canvas drawn in Rust | No | Not with a `collection` | No | No |
 | `openWindow` | Yes | Yes | Yes | Yes | Yes | No |
 | `saveFile` | With an app module | No | No | Text only | No | Text only |
@@ -101,6 +101,11 @@ Every host accepts all nine fields of `exactTime()`.
 | `firstDayOfWeek` | `number` | First day of the week, from 1 for Monday to 7 for Sunday |
 | `seed` | `number` | Random whole number below 2^32, new at each launch |
 
+On iOS, macOS and Android, `formatLocale` includes `hc-h23` or `hc-h12`
+when the person chose 24- or 12-hour time and the locale has the other, as in
+`en-US-u-hc-h23`. Linux, Windows, the web and a macOS app with an account
+collection do not tell this choice.
+
 On iOS, macOS and Windows, `firstDayOfWeek` follows the region and the
 person's own choice in system settings. Android, Linux and the web follow
 `formatLocale`, which includes that choice on Android 14 and later. A
@@ -116,7 +121,7 @@ account. Changes to those settings take effect on the next mount.
 |---|---|---|---|
 | `width`, `height` | `number` | All | |
 | `safeAreaTop`, `safeAreaRight`, `safeAreaBottom`, `safeAreaLeft` | `number` | Web, iOS, Android, macOS | 0 |
-| `keyboardHeight` | `number` | Web, iOS, Android | 0 |
+| [`keyboardHeight`](../docs/site/pages/styles.md#safe-areas-and-layout-regions) | `number` | Web, iOS, Android | 0 |
 | `prefersColorScheme` | `string` | Web, iOS, macOS, Linux | `"light"` |
 | `prefersReducedMotion` | `bool` | Web, iOS, macOS, Android, Linux | `false` |
 | `prefersReducedTransparency` | `bool` | Web, iOS, macOS | `false` |
@@ -145,6 +150,12 @@ account. Changes to those settings take effect on the next mount.
 On iOS, build with the iOS 27.1 SDK or later to read fold posture and
 viewport segments. With an older SDK, even on a newer device, the app
 reports `"continuous"`, one segment on each axis and an empty `segments` list.
+
+To know that the on-screen keyboard is up, test `keyboardHeight > 0`. On iOS
+and Android it is the height of the whole keyboard, also where the page
+already ends above the keys and `height` is smaller for it. On the web it is
+the part of the page that the keyboard covers. It stays 0 in a browser that
+makes the page shorter instead.
 
 `pointer` and `hover` describe the main input. `anyPointer` lists `"coarse"`,
 then `"fine"`, for each kind of pointer that is present, and `anyHover` is
@@ -194,15 +205,28 @@ instead of reading it. Standalone iOS, macOS and Android apps without
 collections can also follow the network with `networkChanges()` from
 [`@exact/device`](PACKAGES.md#exactdevice) and [ask the server again after a
 reconnect](PACKAGES.md#send-again-after-a-reconnect). On iOS, the app must
-also omit Canvas drawers, `surfaces` and `worlds`.
+also omit Canvas drawers in `data/`. For iOS and macOS, build an app with
+`surfaces` or `worlds` [from an Exact
+checkout](../docs/site/pages/platforms/ios.md#link-the-whole-app-from-a-checkout).
 
 On iOS, `visibilityState` is `"hidden"` while the window's
 [scene](https://developer.apple.com/documentation/uikit/uiscene/activationstate-swift.enum)
 is in the background: the person went to the Home Screen or another app, or
 locked the screen. `hasFocus` is `true` while the scene is active. A call or
 Control Center over the app makes it `false` and leaves the page `"visible"`.
+To hide private content in the app switcher, cover it while `hasFocus` is
+`false`. iOS sends that change before the app enters the background, and [takes
+the switcher's picture](https://developer.apple.com/documentation/uikit/preparing-your-ui-to-run-in-the-background)
+after it.
 An app with an account collection reads the scene state each time it mounts
 a view and follows that scene while the view is open.
+
+On Android, `visibilityState` is `"hidden"` after
+[`onStop`](https://developer.android.com/guide/components/activities/activity-lifecycle#onstop):
+the person went to the Home Screen or another app, or turned the screen off.
+`hasFocus` is also `false` while the notification shade covers the app. A
+`change` on either field runs at once, before Android can end the process, and
+a state with `persist` that its action sets is saved.
 
 On macOS, `visibilityState` is `"hidden"` and `hasFocus` is `false` in these
 cases:
@@ -442,6 +466,19 @@ of `exactPage()` is true, and a `copyText` button elsewhere. When a host
 refuses a share, nothing opens and its log says why. Closing the sheet is
 not an error.
 
+On the web, a mutation can take the outcome of a share. Declare
+`mutation outcome as shape string`, then write
+`send outcome = share(url=link)` in the action.
+[Read how a share ended](../web/DATA.md#read-how-a-share-ended) lists the
+answers.
+
+`exact check` refuses this `send` for iOS, macOS, Android, Linux and Windows,
+even inside `if page.platform == "web"`. In an app that also runs there, put
+the `send` in a `.web.contract` file and choose it with
+[`by platform`](../docs/site/pages/contract.md#use-another-file-on-one-platform).
+On iOS, macOS and Android, call `share` without `send`. On Linux and Windows,
+use `copyText`.
+
 This example runs on the web, iOS, Android and macOS.
 
 ```contract
@@ -460,16 +497,26 @@ component App:
 
 `copyText(text)` writes plain text to the clipboard after the action
 completes. Add the `clipboard.write` grant to `app.json`. The app does not
-need to list `@exact/clipboard`.
+need to list `@exact/clipboard`. See the
+[clipboard limits by host](PACKAGES.md#clipboard-limits-by-host).
 
-The web refuses `copyText` alongside account operations. iOS refuses it with
+On web pages with account sign-in, use `copyText` from a Contract action.
+You can also import `writeText` or `writeHtml` from the
+[clipboard package](PACKAGES.md#exactclipboard) in Contract or in a default
+`app.ts` source. To show whether the browser allowed the copy in Contract,
+send `writeHtml` to a string mutation and check `failed` on that mutation.
+Clipboard reads are unavailable on account pages.
+
+iOS refuses `copyText` with
 `surfaces`, `worlds` or a `canvas` drawer, and macOS refuses it with a
 `collection`. On Linux, an app that uses `copyText` can have
-plain views, text fields, HTTP requests, context menus, a status item and
-`local/*` modules. `exact check linux` refuses it beside a `collection`,
-`app.ts`, Rust queries, reminders, motion, `openWindow`, `exactPage()`, live
-activities, signed updates, games, and controls such as `select` or a
-checkbox.
+plain views, text fields, HTTP requests, context menus, a status item,
+`local/*` modules and `app.ts`. With `app.ts` it can have no HTTP requests or
+remote images. It can also have a device-local `collection`, but then no HTTP
+requests, remote images or `local/*` modules. `exact check linux` refuses
+`copyText` beside an account collection, Rust queries, reminders, motion,
+`openWindow`, `exactPage()`, live activities, signed updates and games.
+Without a collection it also refuses controls such as `select` or a checkbox.
 
 On the web, `copyText` in a
 [`copy` action](../docs/site/pages/contract-grammar.md#clipboard) sets the
@@ -812,8 +859,34 @@ The web also accepts `poster`, `preload`, `crossorigin`, `controlslist`,
 `playbackVisibilityThreshold` on `video`. Of these, iOS, macOS and Android
 accept `disablepictureinpicture`, and Android also accepts `poster`.
 
+On Android, the `poster` picture shows until the video first plays or moves
+to another time and its player has drawn a frame. A new `src` shows it again
+until then.
+
+iOS and macOS refuse `poster`. In a standalone iOS or Mac app, lay an
+`image` over the video and hide it when `play` arrives. The image also covers
+the playback controls, so add a button that starts the video:
+
+```contract
+component App:
+  state paused = true
+  state waits = true
+  action start:
+    paused = false
+  action ran:
+    waits = false
+  view:
+    column:
+      box width=320 height=180 position="relative":
+        video src="https://example.com/movie.mp4" controls=true paused=paused width=320 height=180 play=ran
+        if waits:
+          image "https://example.com/cover.jpg" alt="" position="absolute" top=0 left=0 width=320 height=180 pointer-events="none"
+      if waits:
+        button "Play" press=start
+```
+
 `startTime` and `endTime` play one part of a video on the web and in a
-standalone iOS or Mac app. Android, Linux and Windows refuse both settings.
+standalone iOS, Mac or Android app. Linux and Windows refuse both settings.
 A character can keep all its moves in one file and go from one to the next.
 
 ```contract
@@ -847,11 +920,15 @@ show the whole file.
 Use finite times with `0 <= startTime < endTime`. The web reports
 `invalid-value` for a negative start or an end at or before the start.
 iOS and macOS keep the last valid selection (initially the whole file)
-without sending an error. They treat a nonfinite time as an omitted bound.
+without sending an error. Android plays the whole file for an invalid
+range, including a start at or beyond the end of the file. A development
+build logs a warning once per video. The native hosts treat a nonfinite
+time as an omitted bound.
 
 - While the video plays, a new part starts when the current one ends. A
   part that starts where the last one ended goes on without a cut.
-  Before any other part, the last frame can stay for a frame or two.
+  Before any other part, the last frame can stay for a frame or two. On
+  Android it stays until the player has found the new place, also in a loop.
 - To start the new part at once, also call `fastSeek` with a time in it.
 - `loop=true` repeats the part until you set a new one.
 - `ended` fires each time a part ends and does not repeat. If no other
@@ -900,6 +977,34 @@ component App:
 
 Seeks stay inside the range. Omit both times for normal playback and
 set `currentTime` to the position where the lesson should resume.
+
+- `loop=true` repeats the range without sending `ended`.
+- The compiler refuses a literal negative `startTime`, a literal
+  `endTime` of 0 or less, and a literal `endTime` at or before a literal
+  `startTime`. When the app computes such a time, the sound stops and
+  `error` fires.
+- The web, Android, macOS, Linux and Windows refuse both times on
+  `audio`. To play the whole file on the web and Android, put the range
+  in a branch for iOS:
+
+```contract
+type Page = { platform: string }
+
+component App:
+  state paused = true
+  resource page = exactPage() as shape Page
+  action play:
+    paused = false
+  action halted:
+    paused = true
+  view:
+    column:
+      if page.platform == "ios":
+        audio "assets/chapter.wav" id="lesson" startTime=12.4 endTime=13.05 paused=paused pause=halted ended=halted
+      else:
+        audio "assets/chapter.wav" id="lesson" paused=paused pause=halted ended=halted
+      button "Play" press=play
+```
 
 On iOS and the web, use `waiting=waitForData playing=resume` to show
 a spinner while the sound buffers. A slow start sends `play`, then
@@ -965,11 +1070,10 @@ changes and when a new `src` is ready. Keep it apart from the state that
 player.
 
 On Android, bind `src`, `paused`, `autoplay`, `loop`, `muted`, `volume`,
-`playbackRate` and `metadata`. Omit `waiting` there. `exact check`
-refuses `currentTime` there. Call `fastSeek` instead, also before the
-sound has loaded. Playback pauses while another page covers the element,
-and `pause` does not fire. A modal sheet leaves it playing, and an `audio`
-in a `dialog` plays only while the dialog is open.
+`playbackRate`, `currentTime` and `metadata`. Omit `waiting`. `fastSeek` also
+works before the sound has loaded. Playback pauses while another page
+covers the element, and `pause` does not fire. A modal sheet leaves it
+playing, and an `audio` in a `dialog` plays only while the dialog is open.
 A bundled file must be `.mp3`, `.m4a`, `.aac`, `.wav`, `.flac` or `.ogg`.
 
 On the web, iOS and Android, a level bar or a mouth can

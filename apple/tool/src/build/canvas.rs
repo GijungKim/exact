@@ -30,12 +30,15 @@ pub(super) struct Configuration {
     pub(super) access_options: bool,
     pub(super) access_focus: bool,
     pub(super) press_detail: bool,
+    pub(super) layout_pan: bool,
     pub(super) apple_backdrop: bool,
     pub(super) modal_panels: bool,
     pub(super) popover_side: bool,
     pub(super) popover_anchor: bool,
     pub(super) background_layers: bool,
     pub(super) text_language: bool,
+    pub(super) box_edges: bool,
+    pub(super) text_size_limit: bool,
     pub(super) field_events: bool,
     pub(super) secure_field: bool,
     pub(super) field_change: bool,
@@ -112,12 +115,15 @@ impl Configuration {
         Self {
             images: crate::selection::native(plan, "Image"),
             press_detail,
+            layout_pan: resident || exact_core_plan::presentation::conditional_pan(plan),
             apple_backdrop: scene_headers::holds_backdrops(plan, resident),
             modal_panels: resident || crate::selection::modal_panels(plan),
             popover_side: resident || crate::selection::popover_side(plan),
             popover_anchor: resident || crate::selection::popover_anchor(plan),
             background_layers: resident || crate::selection::background_layers(plan),
             text_language: resident || exact_core_plan::text_language(plan),
+            box_edges: resident || crate::selection::box_edges(plan),
+            text_size_limit: resident || exact_core_plan::text_size_limit(plan),
             field_events,
             secure_field: crate::selection::secure_field_text(plan),
             field_change,
@@ -250,10 +256,6 @@ pub(super) fn prepare(
     )?;
     push_own_std(&mut args, target, development);
     push_quick(&mut args, development && simulator);
-    // The Canvas product unwinds, so that a panic of the app's drawer does not end the app.
-    for arg in args.iter_mut().filter(|arg| **arg == catalogue::OWN_STD[1]) {
-        arg.push_str("panic-unwind");
-    }
     let cargo = shim.cargo(&target_dir, &mut args)?;
     let output = catalogue::run_recipe_command(&shim.data, cargo, "cargo", &args)?;
     let archive = out.join("libexact_canvas_product.a");
@@ -269,12 +271,12 @@ pub(super) fn prepare(
     })
 }
 
-/// The generated package that links an app's data crate into the Canvas product.
-struct Shim {
-    manifest: PathBuf,
-    features: &'static [&'static str],
-    data: PathBuf,
-    inputs: Inputs,
+/// A generated package that links an app's data crate into an Apple product.
+pub(super) struct Shim {
+    pub(super) manifest: PathBuf,
+    pub(super) features: &'static [&'static str],
+    pub(super) data: PathBuf,
+    pub(super) inputs: Inputs,
 }
 
 impl Shim {
@@ -337,12 +339,15 @@ pub unsafe extern "C" fn exact_host_canvas_session(
     }
 
     /// Cargo for `args` where the app's configuration applies, with the lock written.
-    fn cargo(&self, target_dir: &Path, args: &mut Vec<String>) -> Result<Command> {
+    pub(super) fn cargo(&self, target_dir: &Path, args: &mut Vec<String>) -> Result<Command> {
         let shim = self
             .manifest
             .parent()
-            .ok_or("canvas manifest needs a folder")?;
+            .ok_or("generated manifest needs a folder")?;
         self.inputs.lock(shim, target_dir)?;
+        for arg in args.iter_mut().filter(|arg| **arg == catalogue::OWN_STD[1]) {
+            arg.push_str("panic-unwind");
+        }
         args.extend(self.inputs.options());
         let flags = self.join_flags(shim, args)?;
         let mut rustc = tool_command("rustc");
@@ -390,7 +395,12 @@ pub unsafe extern "C" fn exact_host_canvas_session(
                 flags.extend(build.rustflags);
                 kept.pop();
             } else if arg == recipe {
-                kept.push(profiles.to_str().ok_or("canvas path is not UTF-8")?.into());
+                kept.push(
+                    profiles
+                        .to_str()
+                        .ok_or("generated path is not UTF-8")?
+                        .into(),
+                );
             } else {
                 kept.push(arg);
             }
@@ -401,7 +411,7 @@ pub unsafe extern "C" fn exact_host_canvas_session(
 }
 
 /// Cargo also runs in the app's folder, so name the file by its whole path.
-fn release_config() -> String {
+pub(super) fn release_config() -> String {
     root().join(catalogue::RELEASE_CONFIG).display().to_string()
 }
 

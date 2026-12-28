@@ -24,6 +24,7 @@ pub(super) fn requirements(
         (!app.resources.is_empty(), "resources"),
         (app.origin_envelope.is_some(), "origin"),
         (worlds, "worlds"),
+        (crate::calls::live_queries(plan, dir, config), "queries"),
         (config.workspace.is_some(), "workspace_bindings"),
         (!config.url_schemes.is_empty(), "url_schemes"),
         (delivery, "delivery"),
@@ -49,9 +50,9 @@ pub(super) fn requirements(
     )
 }
 
-/// Why the first compile in `core`, which is silent for minutes, does not use the shared host.
-pub(super) fn first_compile(report: &Value, core: &Path) -> Option<String> {
-    let compiled = fs::read_dir(core)
+/// Whether a build has compiled an engine in this slot. A new slot holds other files.
+pub(super) fn compiled(core: &Path) -> bool {
+    fs::read_dir(core)
         .into_iter()
         .flatten()
         .flatten()
@@ -60,7 +61,11 @@ pub(super) fn first_compile(report: &Value, core: &Path) -> Option<String> {
                 .file_name()
                 .as_encoded_bytes()
                 .starts_with(b"rust-core")
-        });
+        })
+}
+
+/// Why the first compile in `core`, which is silent for minutes, does not use the shared host.
+pub(super) fn first_compile(report: &Value, core: &Path) -> Option<String> {
     let missing = report["missing"].as_array()?;
     let mut names: Vec<_> = missing
         .iter()
@@ -68,7 +73,7 @@ pub(super) fn first_compile(report: &Value, core: &Path) -> Option<String> {
         .collect();
     names.sort_unstable();
     names.dedup();
-    (!compiled && !names.is_empty()).then(|| {
+    (!compiled(core) && !names.is_empty()).then(|| {
         let names = names.join(", ");
         format!("exact: the shared macOS host lacks what this app uses: {names}")
     })

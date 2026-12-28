@@ -220,3 +220,213 @@ component App:
     server.stop(true);
   }
 }, 60000);
+
+const said = page => page.getByTestId('said').textContent();
+// Scrolls the window and waits for the frame after the one in which the scroll ends.
+const settle = (page, y) => page.evaluate(y => new Promise(done => {
+  addEventListener('scrollend', () => requestAnimationFrame(() => requestAnimationFrame(done)), {once: true});
+  scrollTo(0, y);
+}), y);
+
+published('a list that grows with the page reports the window', 'page-list-scroll', `component App:
+  state log = ""
+  action hear(x: number, y: number):
+    log = \`\${log} \${y}\`
+  action rest:
+    log = \`\${log} \${match scrollMetrics("rows") { case some(m) => "rests at " + m.scrollTop.toString(), case none => "none" }}\`
+  view:
+    column:
+      text log testId="said" position="fixed" top=0
+      list id="rows" virtualized=true display="block" max-height="none" estimated-item-height=50 scroll=hear scrollend=rest:
+        for i in range(400) key=i:
+          text \`\${i}\` height=50
+`, '/', async page => {
+  await settle(page, 40);
+  expect(await said(page)).toBe(' 40 rests at 40');
+  await settle(page, 1500);
+  await frames(page);
+  expect(await said(page)).toBe(' 40 rests at 40 1500 rests at 1500');
+});
+
+published('a page that an overlay covers reports what an action can read', 'page-inert', `component App:
+  state covered = false
+  state log = ""
+  action read(what: string):
+    log = \`\${log} \${what} \${match scrollMetrics("page") { case some(m) => m.scrollTop.toString(), case none => "none" }}\`
+  action hear(x: number, y: number):
+    read(\`hears \${y} reads\`)
+  action rest:
+    read("rests")
+  action cover:
+    covered = !covered
+  action by:
+    scrollBy("page", 0, 100)
+  view:
+    column height="100%":
+      view position="fixed" top=0 z-index=2:
+        button "Cover" press=cover
+        button "By" press=by
+        text log testId="said"
+      column height="100%" inert=covered:
+        scroll document id="page" flex=1 min-height=0 scroll=hear scrollend=rest:
+          text "Tall" height=3000 min-height=3000
+`, '/', async page => {
+  await press(page, 'Cover');
+  await settle(page, 100);
+  expect(await said(page)).toBe(' hears 100 reads 100 rests 100');
+  // A command still cannot move it.
+  await press(page, 'By');
+  await frames(page);
+  expect(await page.evaluate(() => scrollY)).toBe(100);
+  await press(page, 'Cover');
+  await press(page, 'By');
+  await page.waitForFunction(() => scrollY === 200);
+});
+
+published('a move that a scroll handler makes ends too', 'page-moves', `component App:
+  state log = ""
+  action hear(x: number, y: number):
+    log = \`\${log} \${y}\`
+    if y == 100:
+      scrollBy(0, 200)
+  action rest:
+    log = \`\${log} rests\`
+  view:
+    column height="100%":
+      scroll document flex=1 min-height=0 scroll=hear scrollend=rest:
+        text log testId="said" position="fixed" top=0
+        text "Tall" height=3000 min-height=3000
+`, '/', async page => {
+  await settle(page, 100);
+  await page.waitForFunction(() => scrollY === 300);
+  await frames(page);
+  await frames(page);
+  expect(await said(page)).toBe(' 100 rests 300 rests');
+  await frames(page);
+  expect(await said(page)).toBe(' 100 rests 300 rests');
+});
+
+published('a resize keeps the last scroll of the page it removes', 'page-resize', `type Window = { width: number }
+component App:
+  resource viewport = exactViewport() as shape Window
+  state log = ""
+  action hear(x: number, y: number):
+    log = \`\${log} \${y}\`
+  action rest:
+    log = \`\${log} rests\`
+  view:
+    column height="100%":
+      text log testId="said" position="fixed" top=0
+      if viewport.width >= 640:
+        scroll document flex=1 min-height=0 testId="page" scroll=hear scrollend=rest:
+          text "Tall" height=3000 min-height=3000
+`, '/', async page => {
+  await page.setViewportSize({width: 800, height: 600});
+  await page.getByTestId('page').waitFor();
+  await frames(page);
+  await page.evaluate(() => addEventListener('resize', () => scrollTo(0, 75), {once: true}));
+  await page.setViewportSize({width: 480, height: 600});
+  await page.getByTestId('page').waitFor({state: 'detached'});
+  expect(await said(page)).toBe(' 75 rests');
+});
+
+// One component draws both lists, so the page has one node for them.
+const feeds = (view, rows) => `routes nav:
+  home "/" render=build
+  other "/other" render=build
+  notfound render=build
+component App:
+  state n = 0
+  action more:
+    n = n + 1
+  action follow(url: string):
+    nav = go(nav, url)
+  view:
+    column navigationKey=\`\${top(nav).id}\` navigate=follow:
+      if top(nav).name == "home":
+        column:
+          link "Other" href="/other"
+          button "More" press=more
+          Feed(id="a", n=n)
+${view}
+      if top(nav).name == "other":
+        text "Second" testId="second"
+component Feed(id: string, n: number):
+  view:
+    list testId=id height=120:
+      for i in range(${rows}) key=i:
+        text \`\${n} \${i}\` height=30
+`;
+// A press that the session does not take for a gesture on a box.
+const click = (page, role, name) => page.getByRole(role, {name, exact: true}).evaluate(node => node.click());
+const scrollTo = (page, id, y) => page.getByTestId(id).evaluate((node, y) => { node.scrollTop = y; }, y);
+const place = (page, id) => page.getByTestId(id).evaluate(node => node.scrollTop);
+const leave = async page => {
+  await frames(page);
+  await click(page, 'link', 'Other');
+  await page.getByTestId('second').waitFor();
+};
+const back = async page => {
+  await page.goBack();
+  await page.getByTestId('a').waitFor();
+  await frames(page);
+};
+
+published('a wheel on one list of a component leaves the other to its restore', 'shared-restore',
+  feeds('          Feed(id="b", n=n)', '3 + n * 60'), '/', async page => {
+    await click(page, 'button', 'More');
+    await scrollTo(page, 'a', 600);
+    await scrollTo(page, 'b', 900);
+    await leave(page);
+    await page.reload();
+    await page.getByTestId('second').waitFor();
+    await back(page);
+    // The lists are too short for their places until the rows come.
+    await page.getByTestId('a').evaluate(node =>
+      node.dispatchEvent(new WheelEvent('wheel', {bubbles: true, composed: true, deltaY: 30})));
+    await click(page, 'button', 'More');
+    await page.waitForFunction(() => document.querySelector('[data-testid=b]').scrollTop === 900);
+    expect(await place(page, 'a')).toBe(0);
+  });
+
+published('the list of a closed dialog that is gone holds up no other list', 'shared-dialog',
+  feeds(`          if n > 0:
+            dialog id="d" aria-label="D":
+              Feed(id="b", n=n)`, '60'), '/', async page => {
+    await click(page, 'button', 'More');
+    await scrollTo(page, 'a', 600);
+    await leave(page);
+    await page.reload();
+    await page.getByTestId('second').waitFor();
+    await back(page);
+    expect(await place(page, 'a')).toBe(600);
+    await scrollTo(page, 'a', 330);
+    await leave(page);
+    await back(page);
+    expect(await place(page, 'a')).toBe(330);
+  });
+
+published('a wheel on one copy of the children of a component leaves the other to its restore', 'shared-children',
+  feeds(`          Twice():
+            Feed(id="b", n=n)
+          Twice():
+            text "plain"`, '3 + n * 60').replace('Feed(id="a", n=n)', 'text "Lists" testId="a"') + `component Twice:
+  slot
+  view:
+    column:
+      for i in range(2) key=i:
+        children
+`, '/', async page => {
+    const lists = page.getByTestId('b');
+    await click(page, 'button', 'More');
+    await lists.evaluateAll(nodes => nodes.forEach((node, i) => { node.scrollTop = 600 + 300 * i; }));
+    await leave(page);
+    await page.reload();
+    await page.getByTestId('second').waitFor();
+    await back(page);
+    await lists.first().evaluate(node =>
+      node.dispatchEvent(new WheelEvent('wheel', {bubbles: true, composed: true, deltaY: 30})));
+    await click(page, 'button', 'More');
+    await page.waitForFunction(() => document.querySelectorAll('[data-testid=b]')[1].scrollTop === 900);
+    expect(await lists.first().evaluate(node => node.scrollTop)).toBe(0);
+  });

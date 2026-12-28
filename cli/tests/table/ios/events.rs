@@ -59,7 +59,7 @@ fn linux_and_windows_refuse_compositionstart() {
 }
 
 #[test]
-fn pointercancel_needs_the_web_android_windows_or_a_range_on_linux() {
+fn pointer_events_on_a_range_and_the_box_around_it() {
     let app = |handles: &str, around: &str| {
         format!(
             r#"component App:
@@ -77,7 +77,7 @@ fn pointercancel_needs_the_web_android_windows_or_a_range_on_linux() {
 "#
         )
     };
-    let press = "pointerdown=begin pointerup=begin pointercancel=begin";
+    let press = "pointerdown=begin pointermove=begin pointerup=begin pointercancel=begin";
     let check = |host: &str, source: &str| {
         let (report, _) = run(
             &format!("exact check {host}"),
@@ -92,20 +92,11 @@ fn pointercancel_needs_the_web_android_windows_or_a_range_on_linux() {
         (report.exit_code == 0, format!("{:?}", report.findings))
     };
     for host in ["web", "linux", "macos", "ios", "android", "windows"] {
-        let (admitted, text) = check(host, &app(press, "gap=0"));
-        assert_eq!(
-            admitted,
-            matches!(host, "web" | "linux" | "android" | "windows"),
-            "{host} {text}"
-        );
-        for part in ["pointercancel", "the value from its last `change`"] {
-            assert_eq!(text.contains(part), !admitted, "{host} {text}");
+        for source in [app(press, "gap=0"), app("", press)] {
+            let (admitted, text) = check(host, &source);
+            assert!(admitted, "{host} {text}");
         }
     }
-    let (admitted, text) = check("linux", &app("", press));
-    assert!(!admitted && text.contains("only on an `input`"), "{text}");
-    let (admitted, text) = check("linux", &app("pointermove=begin", "gap=0"));
-    assert!(!admitted && text.contains("pointermove"), "{text}");
 }
 
 #[test]
@@ -165,7 +156,9 @@ fn markdown_block_moves_need_a_web_or_apple_entry() {
             assert!(out.findings.is_empty(), "{host} {:?}", out.findings);
             continue;
         }
-        assert_eq!(out.findings.len(), 1, "{host} {:?}", out.findings);
+        // Android has no Markdown field at all, so it names the attribute too.
+        let named = if host == "android" { 2 } else { 1 };
+        assert_eq!(out.findings.len(), named, "{host} {:?}", out.findings);
         assert_eq!(
             finding_sites(&out, key),
             [("app.contract", 4), ("app.contract", 6)],
@@ -297,7 +290,7 @@ fn a_pan_with_a_condition_on_web_and_apple() {
 }
 
 #[test]
-fn a_pan_that_starts_at_one_side_needs_the_web() {
+fn a_pan_that_starts_at_one_side() {
     let check = |host: &str, start: &str| {
         let source = format!(
             r#"component App:
@@ -320,22 +313,10 @@ fn a_pan_that_starts_at_one_side_needs_the_web() {
     };
     let side = r#""inline-start 20px""#;
     let choice = r#"(open ? "auto" : "right 20.5px")"#;
-    for start in [side, choice, r#""auto""#] {
-        let findings = check("web", start);
-        assert!(findings.is_empty(), "{start} {findings:?}");
-    }
-    for host in ["ios", "macos", "android"] {
-        for start in [r#""auto""#, r#"(open ? "auto" : "auto")"#] {
-            assert!(check(host, start).is_empty(), "{host} {start}");
-        }
-        for start in [side, choice] {
+    for host in ["web", "ios", "macos", "android"] {
+        for start in [side, choice, r#""auto""#, r#"(open ? "auto" : "auto")"#] {
             let findings = check(host, start);
-            assert_eq!(findings.len(), 1, "{host} {findings:?}");
-            let message = &findings[0].message;
-            assert!(
-                message.contains("Remove `-exact-pan-start` and put `pan` on a narrow box"),
-                "{host} {message}"
-            );
+            assert!(findings.is_empty(), "{host} {start} {findings:?}");
         }
     }
     let named = |host: &str| {
@@ -397,6 +378,35 @@ fn keyboard_accessory_needs_an_ios_textarea() {
                     .iter()
                     .any(|d| d.message.contains("-exact-keyboard-accessory")
                         && d.message.contains("Omit")),
+                "{host} {report:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn pointer_samples_are_available_on_an_ios_or_web_pad() {
+    let app = include_bytes!("../../../../apple/tool/tests/gestures/strokes/app.contract");
+    for host in ["ios", "web", "macos", "android", "linux", "windows"] {
+        let (report, _) = run(
+            &format!("exact check {host}"),
+            &[
+                ("app.contract", app),
+                (
+                    "app.json",
+                    include_bytes!("../../../../apps/hello/app.json"),
+                ),
+            ],
+        );
+        let supported = matches!(host, "ios" | "web");
+        assert_eq!(report.exit_code, i32::from(!supported), "{host} {report:?}");
+        if !supported {
+            assert!(
+                report
+                    .findings
+                    .iter()
+                    .any(|d| d.message.contains("PointerEvent.samples")
+                        && d.message.contains("offsetX")),
                 "{host} {report:?}"
             );
         }
