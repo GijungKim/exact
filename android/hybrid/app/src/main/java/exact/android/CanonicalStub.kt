@@ -3,11 +3,11 @@ package exact.android
 
 import android.graphics.Canvas
 
-// CANONICAL guards each call.
+// SceneState always calls the factory. Inline it because the packager drops this file.
 internal const val CANONICAL = false
 internal typealias CanonicalPage = Unit
 
-internal fun canonicalPage() {}
+internal inline fun canonicalPage() {}
 internal fun CanonicalPage.join(session: Long) {}
 internal fun CanonicalPage.close() {}
 internal fun CanonicalPage.draw(view: ExactCanvasView, canvas: Canvas, ground: Int) = false
