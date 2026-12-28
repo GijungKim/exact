@@ -30,7 +30,16 @@ fn picker_only_needs_zero_library_grants_and_valid_mediastore_uris_pass() {
     };
     let resolved = solve_closure(&[&s], &plan).unwrap();
     assert!(resolved.grants.is_empty());
-    assert!(resolved.contributions.is_empty());
+    assert_eq!(
+        resolved.contributions,
+        BTreeSet::from([BundleContribution::AdapterSources {
+            target: Target::Ios,
+            paths: vec![
+                "swift/ExactPhotos.swift".into(),
+                "swift/PickerProvider.swift".into(),
+            ],
+        }])
+    );
 
     assert_eq!(
         validate_android_media_uri("content://media/external/images/media/42"),
