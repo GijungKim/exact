@@ -694,13 +694,11 @@ fn seeded_window_capture_keeps_only_the_newest_waiting_frame() {
     run_provider(fixture, &format!("{frame}\n{provider}"));
 }
 
-#[cfg(target_os = "macos")]
 fn window_audio_guide(guide: &str) -> &str {
     let (_, section) = guide.split_once("### Include app audio on macOS").unwrap();
     section.split("\n### ").next().unwrap()
 }
 
-#[cfg(target_os = "macos")]
 fn with_window_audio(mut provider: String, section: &str) -> String {
     let mut swift = section
         .split("```swift\n")
