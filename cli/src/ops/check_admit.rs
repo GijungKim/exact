@@ -385,6 +385,7 @@ fn binding_repair(key: &str) -> Option<&'static str> {
         "command.openFind" => "Remove `openFind` from this entry. Only iOS and macOS open the system's Find bar in an `iframe`.",
         "command.setSelectionRange.then" => "Remove `then=` from this call. Only the web, iOS, macOS and Linux can say what a field has selected.",
         "command.showModal.target" => "Give this id to a `dialog` for `showModal`. To open this popover, use a button with `popovertarget`.",
+        "style.content_transition" => "Omit `-exact-content-transition` here. Use `font-variant-numeric=\"tabular-nums\"` for a readout that updates in place.",
         "style.fit" => "Omit `text-fit`. `white-space=\"nowrap\" overflow=\"hidden\" text-overflow=\"ellipsis\"` cuts off a long line at its font size.",
         "value.style.fit" => TEXT_FIT_REPAIR,
         "style.symbol_value" => "Omit `-exact-symbol-value` here. Only iOS and macOS draw variable system symbols.",

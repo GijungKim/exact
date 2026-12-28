@@ -370,6 +370,7 @@ impl Host {
         hooks.select_typing(plan, false);
         hooks.middle_ellipsis = selection::middle_ellipsis(plan);
         hooks.line_room = selection::line_room(plan);
+        hooks.numerals = selection::numerals(plan);
         hooks.face_options = selection::face_options(plan);
         let scroll_clip = exact_core_plan::scroll_clip_margin(plan);
         hooks.inset_clip = exact_core_plan::inset::inset_clip(plan);
