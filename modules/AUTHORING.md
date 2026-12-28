@@ -5017,6 +5017,25 @@ answer, and the call fails unless you catch it. To report that case, catch
 the exception and return your own result, such as `"unanswered"` from an
 operation declared `-> string`.
 
+When Android needs related permissions together, make one request. For
+example, on Android 14 or later a photo browser can ask for image access
+and access to selected photos in the same dialog. Declare both permissions
+in the module and approve both in `app.json`.
+
+```kotlin
+val images = "android.permission.READ_MEDIA_IMAGES"
+val selected = "android.permission.READ_MEDIA_VISUAL_USER_SELECTED"
+val grants = context.requestPermissions(listOf(images, selected))
+val access = when {
+    grants.getValue(images) -> "all"
+    grants.getValue(selected) -> "selected"
+    else -> "denied"
+}
+```
+
+Pass a nonempty list of distinct names. The same foreground and
+interruption rules apply as for `requestPermission`.
+
 On Apple, `media.microphone` needs a nonblank purpose in
 `apple.permissions.NSMicrophoneUsageDescription`, and `photos.library`
 needs one in `apple.permissions.NSPhotoLibraryUsageDescription`.
