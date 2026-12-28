@@ -959,6 +959,7 @@ open class ExactActivity : ShareActivity() {
     private fun resizeSession(h: Long) {
         val z = sized
         if (DISPLAY_CORNER) windowInsets.sendCorner(h, nowMs())
+        if (SCREEN_TURN) z.sendTurn(h)
         val bottom = Native.resizeWindow(
             h, z.width, z.height, z.font, z.top, z.right, z.bottom, z.left, z.keyboard, nowMs(),
         )
