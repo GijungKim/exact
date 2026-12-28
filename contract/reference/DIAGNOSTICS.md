@@ -700,6 +700,37 @@ font "Bad":
 2:3 [syntax-font-weight] font face weight `1001` is not a whole number from 1 to 1000
 ```
 
+### `syntax-forget-name`
+
+```contract
+component A:
+  state start = 1
+  state count = start + 1 persist
+  action reset(start: number):
+    forget count
+  view:
+    button count.toString() press=reset(2)
+```
+
+```text
+5:12 [syntax-forget-name] the initial value of `count` reads `start`, which is another value in `reset`. Rename it in the action
+```
+
+### `syntax-forget-target`
+
+```contract
+component A:
+  state units = "C"
+  action reset:
+    forget units
+  view:
+    button units press=reset
+```
+
+```text
+4:12 [syntax-forget-target] `forget` removes a kept value; `units` is not kept. Assign its initial value
+```
+
 ### `syntax-fragment-cycle`
 
 ```contract
@@ -6956,7 +6987,6 @@ component A:
 ```text
 A field draws either `atoms` or `decorations`. Remove one
 `decorations` paints a plain `textarea` or an `input` whose `type` is `text`, `search`, `email`, `url` or `tel`. A `markup="markdown"` field's paint is its Markdown editor's
-`ios` paints `decorations` in a plain `textarea`, not in an `input`. Use a `textarea`, or remove `decorations` to keep the plain field. The web and Android paint both.
 ```
 
 ### `lower-decoration-style`
@@ -7924,6 +7954,12 @@ List `bind` requires `virtualized=true` and one keyed loop.
 `reach-margin` sets how far ahead of an edge a virtualized list's `reachstart` and `reachend` fire; it goes on `list virtualized=true`
 `…` is a virtualized list's estimate; add `virtualized=true` (the windowed list without it is deleted)
 `…` is a virtualized list's; it goes on `list virtualized=true` (a chat's transcript: `contract vocab chat-thread`)
+```
+
+### `lower-live-page`
+
+```text
+`…` is `live`, but in a route's page or a list's row the native apps ask for it once and do not see later changes. Declare it in the root component and pass its value here, or `refresh` it
 ```
 
 ### `lower-lowest-param`
@@ -9617,6 +9653,26 @@ a tip needs its element's `id`: the platform remembers by it whether the person 
 this heading says …, as the route's `header` heading does, so the title shows twice: on iOS … and once in the page, and on the web just under the header that says it. Drop this heading, or make it say something else (a section's own name, "Results") — the bar's title already names the screen (docs/recipes/navigation-stack.md)
 ```
 
+### `lower-toolbar-order`
+
+```contract
+routes nav:
+  home "/"
+component App:
+  view:
+    main navigationBack="back" width="100%" height="100%":
+      for e in stack(nav) key=e.id:
+        column navigationKey=`${e.id}` flex=1:
+          row role="toolbar" toolbarPlacement="bottom" aria-label="Actions":
+            button "Delete" commandfor="confirm" command="show-modal"
+          dialog id="confirm" aria-label="Delete draft?":
+            button "Cancel" commandfor="confirm" command="close"
+```
+
+```text
+8:11 warning [lower-toolbar-order] iOS leaves these actions inline because the bottom toolbar must be the last child of the route. Move the `dialog` above this row.
+```
+
 ### `lower-transform-drag-handlers`
 
 ```text
@@ -10091,6 +10147,7 @@ Read the full message for this ID in the compiler output for your program.
 Cannot collect frame_health on … with this manifest. Set frame_health.mode to "off" or build for iOS with host.ios.minimumOS of 18.0 or later.
 On …, `writeText` from `@exact/clipboard` runs only as a Contract statement. Remove it from the TypeScript import and call it in an action.
 On …, `…` from `@exact/notifications` runs only from Contract. Remove it from the TypeScript import and call it in an action.
+Place a Viewfinder from @exact/media to call takePhoto on the active camera.
 Remove `…` from `…` on `…`. …
 Remove `…` from `…` on `…`. ……
 Remove `…` from scheduleLocal on …, or make the call under `if page.platform == "ios":`, where `page` is the resource `exactPage()`. On … a reminder shows when the call runs.
@@ -10922,7 +10979,7 @@ Write a nonempty usage description for `…`.
 
 ```text
 Add the required array entries.
-Choose one of … instead of ….
+Choose one of … instead of …. …
 Declare `…` in `worlds` or remove it from `multiTouchWorlds`.
 Remove U+FEFF. This byte order mark is invisible, and iOS refuses the signature of an app whose name starts with it.
 Remove U+…. An associated domain cannot contain this character.
@@ -12085,7 +12142,7 @@ unterminated escape in JSON string
 ### `source-image-target`
 
 ```text
-`…` cannot show the picture that `…` answers yet. Only the web takes `-> Image`. Give `image` an address there that needs no header, such as a signed URL from the server.
+`…` cannot show the picture that `…` answers yet. The web, iOS and macOS take `-> Image`. Give `image` an address there that needs no header, such as a signed URL from the server.
 ```
 
 ### `source-line`

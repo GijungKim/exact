@@ -119,6 +119,16 @@ fn the_page_scroller_of_the_web_is_an_ordinary_scroller() {
 }
 
 #[test]
+fn a_container_sets_the_text_wrap_of_its_paragraphs() {
+    for style in ["auto", "balance", "pretty"] {
+        let page = view(&format!(
+            "column text-wrap=\"{style}\":\n        text \"A short heading\""
+        ));
+        assert_eq!(refused(&page), "", "{style}");
+    }
+}
+
+#[test]
 fn a_list_of_each_style_is_accepted() {
     for style in ["plain", "grouped", "inset-grouped"] {
         let list = view(&format!(
@@ -182,6 +192,10 @@ fn seeded_what_the_window_does_not_perform_is_refused() {
             "`border-style-top` only as a literal `solid`, `none`",
         ),
         ("text \"a\" box-shadow=\"0 1px 2px #000\"", "`box-shadow`"),
+        (
+            r#"image "symbol:play-fill" -exact-symbol-effect="replace""#,
+            "Remove `-exact-symbol-effect`",
+        ),
         ("text \"Photo\" rotate=5", "Remove `rotate`"),
         (
             "row -exact-max-text-size=\"xxx-large\"",

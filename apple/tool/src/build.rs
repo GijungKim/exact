@@ -81,9 +81,11 @@ pub use core_product::{
     CoreArchivePlan,
 };
 pub mod dev_host;
-pub(crate) mod images;
+pub mod images;
 pub mod module_pack;
-pub use images::{image_loader_swift, plan_uses_image_load, uses_image_data, ImageEvents};
+pub use images::{
+    emit_edges, image_loader_swift, plan_uses_image_load, uses_image_data, ImageEvents,
+};
 mod origin;
 pub use origin::{admit_ios_collection, collection_declaration_range, fixed_answers};
 mod linked;
@@ -419,6 +421,7 @@ fn build_at(
             &own,
         )?;
         hooks.images = images;
+        hooks.image_events = image_events;
         stage_drag_reads(&bundle, &plan, &map).map_err(Failure::check)?;
         hooks.select_plan_readers(&plan, &own, simulator_checks);
         let accessibility_fixture = hooks.select_fixtures(app, options, is_resident);
@@ -692,6 +695,7 @@ fn build_at(
             &plan,
             canvas
                 || own.config.uikit.hatches
+                || own.config.box_edges
                 || dynamic_core
                 || main_thread_paint
                 || flags.nav_chrome,
@@ -1001,24 +1005,8 @@ fn build_at(
         hooks.image_acceptance =
             images && development && matches!(app, "apple-images" | "apple-image-mount");
         sources.swift(hooks.image_acceptance, "tool/tests/images/ProductChecks");
-        if account_images {
-            header += "bool exact_account_view_image_sizes(void *, const ExactSceneNaturalImageSize *, size_t, const uint8_t *, size_t);\n";
-            registry += core_product::CORE_IMAGE_SHIMS;
-            registry += "let exact_images_sizes = exact_account_view_image_sizes\n";
-        }
-        if companion {
-            let (image_header, image_swift) =
-                images::image_api(flags.scene_admission, own.config.modal_panels)?;
-            header += &image_header;
-            registry += &image_swift;
-        }
-        sources.swift(
-            images || media || app_upload || app_download || hooks.drag_files,
-            "image-pipeline/ExactAppFiles",
-        );
-        if images {
-            images::attach_sources(&mut sources, image_events.any());
-        }
+        hooks.source_pictures = plan.has_pictures() || reloadable && transport;
+        hooks.attach_image_sources(&mut sources, own.config.playback.audio);
         let (measure_type, measure) = swift_hooks::measurement(text_styles);
         if !is_resident && captured && !worker_engine {
             header += &format!(
@@ -1194,7 +1182,6 @@ fn build_at(
             markdown,
             vectors,
             image_companion: companion,
-            image_events,
             app_modules: own.packages.calls,
             background_calls: own.packages.background_calls,
             scene_content: navigation || hooks.alerts,
@@ -1239,6 +1226,13 @@ fn build_at(
             own.packages.launches(),
         )?;
         hooks.select_image_readers(&plan, reloadable);
+        hooks.link_images(
+            &own.config,
+            flags.scene_admission,
+            account_images,
+            &mut header,
+            &mut registry,
+        )?;
         keyboard_host = hooks.keyboard_host();
         sources.swift(
             keyboard_host && enabled(selection::keyboard_drag),
@@ -1312,6 +1306,9 @@ fn build_at(
         );
         let transport = account_origin::transport(transport, origin.as_ref());
         let launch_transport = transport::should_link(transport, reloadable, &plan);
+        if hooks.source_pictures {
+            images::link_source_pictures(&mut header, &mut registry, false, images, account);
+        }
         launch_marks = development && launch_transport;
         registry += &swift_hooks::launch_hooks(
             launch_marks,

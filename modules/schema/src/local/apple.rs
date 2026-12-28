@@ -506,13 +506,13 @@ pub fn apple_access(
         }
         let name = approved_capability(&manifest, id, grant)?;
         if let Some(group) = install::group_id(name) {
-            if target != Target::Ios
-                || !manifest["host"]["ios"]["appGroups"]
-                    .as_array()
-                    .is_some_and(|ids| ids.iter().any(|id| id == group))
+            let host = target.as_str();
+            if !manifest["host"][host]["appGroups"]
+                .as_array()
+                .is_some_and(|ids| ids.iter().any(|id| id == group))
             {
                 return Err(format!(
-                    "{id} needs {name}. Add \"{group}\" to host.ios.appGroups in app.json."
+                    "{id} needs {name}. Add \"{group}\" to host.{host}.appGroups in app.json, for example \"appGroups\": [\"{group}\"]."
                 )
                 .into());
             }
@@ -684,7 +684,8 @@ pub fn apple_provider(
         let schema = recording_schema(plan, id, media_schema(), target)?;
         let folder = root.join("modules/packages/media/swift");
         let playback = schema.slice(media::PLAYBACK).is_some();
-        recording = !playback || schema.slices.len() > 1;
+        let photos = schema.slice(media::CAMERA).is_some();
+        recording = schema.slice(media::AUDIO).is_some() || schema.slice(media::VIDEO).is_some();
         let control =
             target == Target::Ios && release::read_manifest(app)?.get("controls").is_some();
         let mut sources = if recording {
@@ -696,9 +697,14 @@ pub fn apple_provider(
                     "RecordingProvider.swift"
                 }),
             ]
+        } else if photos {
+            vec![]
         } else {
             vec![folder.join("PlaybackProvider.swift")]
         };
+        if photos {
+            sources.push(folder.join("Viewfinder.swift"));
+        }
         let audio = schema.slice(media::AUDIO).is_some();
         if audio {
             sources.push(folder.join("Voice.swift"));
