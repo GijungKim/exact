@@ -112,7 +112,17 @@ pub(super) fn operations(
         )
         .unwrap();
     }
-    out.push_str("}\nimpl Service for Provider {\nfn invoke(&mut self, context:&Context, method:&str, fields:&Fields) -> Result<Json,String> {\nmatch method {\n");
+    let context = if operations.is_empty() {
+        "_"
+    } else {
+        "context"
+    };
+    let fields = if operations.iter().any(|op| !op.args.is_empty()) {
+        "fields"
+    } else {
+        "_"
+    };
+    writeln!(out, "}}\nimpl Service for Provider {{\nfn invoke(&mut self, {context}:&Context, method:&str, {fields}:&Fields) -> Result<Json,String> {{\nmatch method {{").unwrap();
     for op in operations {
         arguments(host, enums, out, op)?;
         let sender = match streams.contains(&op.name) {
