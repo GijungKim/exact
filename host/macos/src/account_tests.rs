@@ -770,3 +770,30 @@ fn app_group_checks_the_team_reported_by_codesign() {
         assert!(verify(output).is_err());
     }
 }
+
+#[test]
+fn a_macos_account_picture_reports_its_size_to_the_account_view() {
+    use super::{compile_presented_app, emit_links, root, MacosAppConfig};
+    let dir = tempfile::tempdir().unwrap();
+    let notes = root().join("apps/notes/release");
+    fs::copy(notes.join("app.json"), dir.path().join("app.json")).unwrap();
+    let source = fs::read_to_string(notes.join("app.contract"))
+        .unwrap()
+        .replace("whoAmI() -> Profile", "whoAmI() -> Image")
+        .replace(" as shape Profile else empty(subject=\"\")", "")
+        .replace(
+            "if current(profile) && profile.subject == account.subject:",
+            "if current(profile):",
+        )
+        .replace(
+            "text `Profile ${profile.subject}`",
+            "image profile.src alt=\"Profile\" width=40 height=40",
+        );
+    fs::write(dir.path().join("app.contract"), source).unwrap();
+    let app = compile_presented_app(dir.path(), None, false).unwrap();
+    let mut config = MacosAppConfig::load(dir.path()).unwrap();
+    let (header, swift) = emit_links(&app.select(&mut config, true));
+    assert!(header.contains("exact_account_view_image_sizes("));
+    assert!(swift.contains("entries.picture = store.receive"));
+    assert!(!swift.contains("exact_origin_view_"));
+}
