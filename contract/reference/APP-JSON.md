@@ -534,6 +534,23 @@ For an app with a live Rust data source declared in `rust.module.package`, use t
 the watch build. The watch opens its own instance, so use `watch.sync` for shared state.
 A watch that uses only built-in sources such as `exactTime()` links no app crate.
 
+To answer a call on the watch, put the Swift implementation of `local/pulse` in
+`modules/pulse/watchos/`. The phone uses `modules/pulse/ios/`. Both implementations
+share all operations, streams and grants in `module.contract`. Put native views
+and phone-only grants in a separate module. In shared components, test
+`page.platform == "watchos"` on a resource from `exactPage()`.
+
+The [pulse sample](../../apple/tool/tests/fixtures/watch-pulse/) uses simulated readings.
+It reads the initial value once, subscribes to a `latest-value` stream and starts a
+call from a button. The stream keeps its last sample in memory while the app sleeps.
+It sends nothing to the phone. For a HealthKit provider, declare `requires device.health-read`
+and include that grant in `grants` with `apple.permissions.NSHealthShareUsageDescription`.
+Writing workouts also needs `device.health-write` and `NSHealthUpdateUsageDescription`.
+For a workout that continues in the background, add `requires device.workout-processing`
+to the same module and `"device.workout-processing"` to `grants`. This adds
+`workout-processing` to the watch's `WKBackgroundModes`. Only targets that call a
+HealthKit provider need HealthKit in their profiles. Test real readings on a paired watch.
+
 ```contract
 component Workout:
   state step = 0 persist
