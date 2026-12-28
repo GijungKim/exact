@@ -749,6 +749,41 @@ fn quote(_: TypeScriptInput) -> Result<Vec<u8>, String> {
     Ok(compile_bundle("app.ts", &bundle, Some(range)).unwrap().bytes)
 }
 
+#[test]
+fn a_native_read_stays_pending_beside_an_app_source() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = dir.path();
+    let write = |path: &str, text: &str| std::fs::write(app.join(path), text).unwrap();
+    std::fs::create_dir_all(app.join("modules/desk")).unwrap();
+    write("app.json", r#"{"app":{"id":"test.desk","name":"Desk"},"packages":["local/desk"]}"#);
+    write("modules/desk/module.contract", "module:\n  read lookup() -> string\n");
+    write("app.ts", "export function quote(): string { return \"A\"; }");
+    write(
+        "app.contract",
+        r#"use lookup from "local/desk"
+component App:
+  resource account = lookup() as shape string else empty()
+  resource title = quote() as shape string else empty()
+  state retries = 0
+  action retry:
+    retries = retries + 1
+    refresh account
+  view:
+    column:
+      if failed(title):
+        text "No title" testId="no-title"
+      else:
+        text title
+      text `${retries}`
+      if failed(account):
+        button "Retry" press=retry testId="retry"
+"#,
+    );
+    let build = AppBuilder { typescript: quote, rust: |_, _| Ok(None), web: |_| false };
+    let r = receipt(app, &Options { depth: 2, build: Some(build), ..Options::default() });
+    assert!(r.to_string().contains("left the calls to lookup waiting"), "{r}");
+    assert!(r.exit_ok(), "{r}");
+}
 /// A call, a view, a surface or an import in `app.ts` puts a package in scope. Its types and an
 /// operation that nothing calls do not.
 #[test]

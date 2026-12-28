@@ -378,6 +378,12 @@ fn walked(
             }
         },
     };
+    if calls && !walk_only {
+        // The app carrier only answers app sources. Even a model bound to app.ts handles
+        // package calls from the script, not direct calls from Contract (LLP 1172.025 A8).
+        world.module_sources =
+            plan.modules.iter().map(|m| plan.str(plan.source(m.source).name).to_owned()).collect();
+    }
     if collection {
         world.accounts = test_driver::offline_account(plan).map_err(Refusal::NoApp)?;
     }
