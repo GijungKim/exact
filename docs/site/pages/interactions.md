@@ -948,10 +948,14 @@ component Photos:
 - `e.velocityX` and `e.velocityY` are in CSS pixels per millisecond, positive as the offsets grow. `e.targetLeft` and `e.targetTop` give the projected stop. A second drag can interrupt that motion and has its own start and end.
 - A drag that the system cancels has no velocity, and `settling` is `false`.
 - A finger that rests on the list without moving it is not a drag. A finger that stops partway through a drag still holds the list.
-- A mouse wheel, a keyboard and `scrollIntoView` send neither event, and neither does a change of the rows.
+- On Android and iOS a mouse wheel and a keyboard send neither event. On every host, `scrollIntoView`, a write to `scrollTop` and a change of layout send neither event.
 - If the list leaves the page during the drag, no `scrolldragend` runs.
 
-On macOS a trackpad or scrollbar drag sends `scrolldragstart` on the scroller that takes the gesture, before its first `scroll`. A nested text view can scroll without starting a drag on its parent. AppKit can track the gesture and momentum together, so macOS reports `scrollend` at rest and has no separate `scrolldragend`. The web, Linux and Windows send neither drag event.
+On macOS, a trackpad gesture, a mouse wheel or a scroll bar drag sends `scrolldragstart` before the first `scroll` on the view that moves. In a nested list, the outer view starts only when it takes the input and moves. A key counts when AppKit starts a live scroll. In a selectable list, Home, End, Page Up and Page Down also count when they move the list.
+
+On macOS, `scrolldragend` runs once on release or when a wheel without phases comes to rest. Both velocity fields are zero. During momentum, `e.settling` is true and `e.targetLeft` and `e.targetTop` give the position at release because the destination is unknown. For a snap without momentum, the target is the stop. Only a glide there sets `e.settling` to true. A list that jumps straight to the stop is already at rest.
+
+The web, Linux and Windows send neither drag event. On the web a wheel event alone cannot tell whether a view moved or when the reader released the wheel.
 
 ### Follow until a person scrolls
 
