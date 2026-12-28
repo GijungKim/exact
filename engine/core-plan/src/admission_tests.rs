@@ -506,7 +506,8 @@ fn hosts_that_scroll_a_box_and_read_scrollers_and_ranges() {
                 "stdlib.rangeFrame" => apple || host == AdmissionHost::Gtk,
                 "command.scrollBy.page" => page,
                 "command.showPicker" => {
-                    matches!(host, AdmissionHost::UIKit | AdmissionHost::Gtk)
+                    apple
+                        || host == AdmissionHost::Gtk
                         || (host == AdmissionHost::AndroidCanvas && support::PICKER_ROWS)
                 }
                 _ => apple || page,
