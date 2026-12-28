@@ -1050,6 +1050,40 @@ pub fn leases(_: &Request) -> Outcome {
 /// Report progress while waiting for the verdict (LLP 1172.010 E5).
 const WALK_PROGRESS_MS: u64 = 5_000;
 
+#[cfg(unix)]
+pub(super) fn executable() -> Result<(u64, u64), String> {
+    use std::os::unix::fs::MetadataExt;
+    let file = std::env::current_exe()
+        .and_then(std::fs::metadata)
+        .map_err(|e| format!("cannot identify the verifier executable: {e}"))?;
+    Ok((file.dev(), file.ino()))
+}
+
+#[cfg(not(unix))]
+pub(super) fn executable() -> Result<(u64, u64), String> {
+    Err("A resident session needs macOS or Linux.".into())
+}
+
+// StartVerify replaces any ongoing walk, so check on the same connection first.
+fn check_verifier(client: &Client) -> Result<(), Diagnostic> {
+    let local = executable().map_err(|why| explained(ids::SESSION_REFUSED, why))?;
+    let why = match client.call(Op::VerifierExecutable) {
+        Ok(Answer::VerifierExecutable { device, inode }) if (device, inode) == local => {
+            return Ok(())
+        }
+        Ok(Answer::VerifierExecutable { .. }) => "another executable is serving this app",
+        Err(r) if r.code == Code::Malformed => "the session cannot identify its verifier",
+        Err(r) => return Err(refused(r)),
+        Ok(answer) => return Err(unexpected(answer)),
+    };
+    let fix = Fix::command(
+        "When the session can end, close it and retry verification",
+        Applicability::None,
+        ["exact", "close"],
+    );
+    Err(record(ids::SESSION_REFUSED, why, fix))
+}
+
 /// Only `--handle` can succeed before the walk has a verdict (LLP 1172.025 A8).
 pub fn verify(request: &Request) -> Outcome {
     let platform = match target_platform(request) {
@@ -1058,6 +1092,7 @@ pub fn verify(request: &Request) -> Outcome {
     };
     let connected = app(request).and_then(|app| start(&app, &["verify"]));
     acted(request, connected, |client| {
+        check_verifier(client)?;
         let op = Op::StartVerify(api::VerifyRequest {
             depth: request.integer("depth").map(|d| d as u32),
             states: request.integer("states").map(|n| n as u64),

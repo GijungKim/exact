@@ -29,6 +29,8 @@ fn work_checkpoint(local: &Option<Live>, hosts: &hosts::Running, host: &str) -> 
 
 /// The session's one thread that touches the engine.
 pub(super) fn serve(mut begun: Begun, mut local: Option<Live>, demand: Option<&Deferred>) {
+    // The installed path can be replaced while this session keeps running.
+    let executable = cli::executable();
     let inbox = &begun.inbox;
     let mut hosts = hosts::Running::new(
         begun.hosts.clone(),
@@ -59,6 +61,14 @@ pub(super) fn serve(mut begun: Begun, mut local: Option<Live>, demand: Option<&D
             None => inbox.recv().map_err(|_| Woke::Disconnected),
         };
         if let Ok(Msg::Call(seq, Ok(op), tell)) = &msg {
+            if matches!(op, Op::VerifierExecutable) {
+                let result = executable
+                    .clone()
+                    .map(|(device, inode)| api::Answer::VerifierExecutable { device, inode })
+                    .map_err(|why| Refused::new(Code::Engine, why));
+                let _ = tell.send(reply(engine_checkpoint(&local), *seq, result));
+                continue;
+            }
             let platform = match op {
                 Op::RunAs(name) => {
                     let known = crate::platform(name);
