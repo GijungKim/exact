@@ -54,7 +54,10 @@ pub use images::{
     Images, Raster, Still, STILL_BYTES,
 };
 pub use local::{Binding, Row};
-pub use remote::{invalid_socket_url, read_url, socket_url, web_link};
+pub use remote::{
+    invalid_socket_url, loopback_client, names_client, read_url, request_headers, socket_url,
+    web_link, HEADERS_REPAIR, LOOPBACK_CLIENT_HEADER,
+};
 use remote::{network, window_sources};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
