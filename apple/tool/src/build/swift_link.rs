@@ -512,6 +512,7 @@ pub(super) fn select_opt_in_hosts(
     hooks.slider_limits = hooks.slider && (reloadable || exact_core_plan::slider_limits(plan));
     let suggests = |kind| !canvas && (reloadable || exact_core_plan::suggests(plan, kind));
     let fields = suggests(exact_core_plan::SuggestionKind::Text);
+    sources.swift(hooks.date_picker.multiple, "calendar/MultipleDates");
     hooks.date_suggestions = suggests(exact_core_plan::SuggestionKind::Date);
     hooks.suggestions = fields || hooks.date_suggestions;
     sources.swift(fields, "search/FieldSuggestions");
@@ -520,7 +521,7 @@ pub(super) fn select_opt_in_hosts(
     sources.swift(hooks.switch_control, "swift/Switch");
     sources.swift(hooks.switch_control, "controls/SwitchSurround");
     sources.swift(
-        hooks.file_picker || hooks.date_picker.any() || hooks.color_well,
+        hooks.file_picker || hooks.date_picker.button() || hooks.color_well,
         "swift/PickerButton",
     );
     sources.swift(hooks.color_well, "scene/ColorChoice");
