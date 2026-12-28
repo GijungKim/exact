@@ -10,3 +10,6 @@ internal inline fun ExactActivity.inLaunchOrder(launch: () -> Unit) = launch()
 internal inline fun ExactActivity.sharePictures(pictures: String, send: Intent, current: () -> Boolean) {
     Log.w("Exact", "Share refused. This app shares text and links only.")
 }
+
+@Suppress("UNUSED_PARAMETER")
+internal inline fun android.graphics.Canvas.missingShareImage(width: Float, height: Float) {}

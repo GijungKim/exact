@@ -61,6 +61,9 @@ impl FlightState {
 #[cfg(exact_android_share)]
 fn share_entry(request: exact_core_engine::ShareRequest<u32>, revision: u64) -> Option<String> {
     use std::fmt::Write;
+    if request.pictures.len() > 16 {
+        return None;
+    }
     let mut entry = String::from("\0");
     if !request.pictures.is_empty() {
         write!(entry, "{revision}").ok()?;

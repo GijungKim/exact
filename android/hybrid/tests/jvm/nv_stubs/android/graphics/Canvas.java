@@ -43,6 +43,11 @@ public class Canvas {
     private float left, top;
     private final List<float[]> corners = new ArrayList<>();
 
+    public enum EdgeType { AA }
+    public boolean quickReject(float l, float t, float r, float b, EdgeType edge) {
+        return left + r <= 0 || top + b <= 0 || left + l >= picture.getWidth() || top + t >= picture.getHeight();
+    }
+
     public Canvas() { this(null); }
     public Canvas(Bitmap bitmap) { picture = bitmap; }
 

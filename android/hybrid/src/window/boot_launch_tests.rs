@@ -46,8 +46,7 @@ fn a_row_reveal_keeps_launches_for_acknowledgement_and_command_only_turns() {
 #[cfg(exact_android_share)]
 #[test]
 fn shares_only_the_nodes_of_the_acknowledged_scene_or_nothing() {
-    let plan = contract::compile(
-        r##"component App:
+    let source = r##"component App:
   state label = "Share"
   state missing = "#gone"
   state path = "app:/data/notes.txt"
@@ -56,12 +55,13 @@ fn shares_only_the_nodes_of_the_acknowledged_scene_or_nothing() {
     share(title="Cards", text="Both", files=["#button", "#card"])
     share(text="Missing", files=["#card", missing])
     share(text="Path", files=[path])
+    share(text="Too many", files=[CARDS])
   view:
     column(id="card"):
       button(label, id="button", press=send)
-"##,
-    )
-    .unwrap();
+"##;
+    let cards = [r##""#card""##; 17].join(", ");
+    let plan = contract::compile(&source.replace("CARDS", &cards)).unwrap();
     let mut session = open_with_kept(&Store::default(), &plan, None);
     let (button, generation) = press(&mut session, 1);
     session.take_delta().unwrap();
@@ -77,7 +77,7 @@ fn shares_only_the_nodes_of_the_acknowledged_scene_or_nothing() {
         }
         assert_eq!(
             *session.engine.android_launches(),
-            [picture.as_str(), "\0\0\0", "\0\0\0"]
+            [picture.as_str(), "\0\0\0", "\0\0\0", "\0\0\0"]
         );
         session.engine.android_launches().clear();
     }

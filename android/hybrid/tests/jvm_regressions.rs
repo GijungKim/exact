@@ -214,6 +214,7 @@ fn android_hybrid_kotlin_compiles_full_and_stub_and_passes_jvm_regressions() {
     full_kt.push(root.join("android/hybrid/tests/jvm/OwnerSettleWaitersTest.kt"));
     full_kt.push(root.join("android/hybrid/tests/jvm/SplashExitTest.kt"));
     full_kt.push(root.join("android/hybrid/tests/jvm/NativePressTest.kt"));
+    full_kt.push(root.join("android/tool/src/native_views/SharedPngs.kt"));
     full_kt.push(root.join("android/hybrid/tests/jvm/url/Grants.kt"));
     full_kt.push(root.join("android/hybrid/tests/jvm/capture/CaptureGrants.kt"));
     full_kt.push(root.join("android/hybrid/tests/jvm/GeometryProjectionTest.kt"));
@@ -394,6 +395,32 @@ fn android_hybrid_kotlin_compiles_full_and_stub_and_passes_jvm_regressions() {
         &stdlib,
     ])
     .unwrap();
+    let shares = stage.0.join("share-classes");
+    let mut sources = Vec::new();
+    collect_files(
+        &root.join("android/hybrid/tests/jvm/share"),
+        "java",
+        None,
+        &mut sources,
+    );
+    run_checked(
+        jdk.command("javac")
+            .args(["--release", "17", "-cp"])
+            .arg(&gesture_run_cp)
+            .arg("-d")
+            .arg(&shares)
+            .args(sources),
+        "javac ShareTest",
+    );
+    let paths = std::iter::once(shares).chain(std::env::split_paths(&gesture_run_cp));
+    run_checked(
+        jdk.command("java")
+            .args(["-ea", "-cp"])
+            .arg(std::env::join_paths(paths).unwrap())
+            .arg("exact.android.ShareTest")
+            .arg(&stage.0),
+        "java ShareTest",
+    );
     let markdown_cp = [
         &gesture_classes,
         &stub_android_classes,
@@ -838,6 +865,7 @@ object PlainStubParityTest {
         "SelectionEventsStubKt.class",
         "SettingsStubKt.class",
         "ShapedSelectionStubKt.class",
+        "SharePicturesStubKt.class",
         "ShareStubKt.class",
         "SharedElementsStub.class",
         "SharedElementsStubKt.class",

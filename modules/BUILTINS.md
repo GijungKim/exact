@@ -457,7 +457,10 @@ with a space between them. Write a whole URL, such as
 `https://example.com`. Android refuses a `file` URL.
 
 Android draws each element and its children as one PNG. The receiving app
-can read just those pictures. A share can hold up to 16 pictures and
+has read access to those pictures for up to an hour. The PNG uses
+software drawing, so it omits hardware backdrop blur. An image still
+loading in the drawn area cancels the share, even if another child later
+paints over it. A share can hold up to 16 pictures and
 8,388,608 pixels in all. If an element is missing, out of view or contains a
 text field, video, frame or native control that the canvas cannot draw, the
 sheet stays closed. The app sends none of the accompanying text either.

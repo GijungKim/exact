@@ -1163,7 +1163,7 @@ pub(crate) mod protocol;
 pub(crate) mod push;
 pub(crate) mod resources;
 mod scanner;
-mod sharing;
+pub(crate) mod sharing;
 mod webkit;
 
 #[cfg(test)]

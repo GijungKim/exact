@@ -26,10 +26,19 @@ open class ShareActivity : CaptureActivity() {
     }
 }
 
+private class ShareCanvas(bitmap: Bitmap) : Canvas(bitmap) {
+    var complete = true
+}
+
+/** Only a missing image that would paint into the picture can spoil it. */
+@Suppress("DEPRECATION")
+internal fun Canvas.missingShareImage(width: Float, height: Float) {
+    if (this is ShareCanvas && !quickReject(0f, 0f, width, height, Canvas.EdgeType.AA)) complete = false
+}
+
 private fun ExactCanvasView.canDraw(node: SceneNode): Boolean {
     if (node.kind == KIND_FIELD || node.kind == KIND_VIDEO || node.kind == KIND_FRAME ||
         node.kind == KIND_NATIVE_VIEW || NATIVE_CONTROLS && node.nativeControl) return false
-    if (node.kind == KIND_IMAGE && !node.imageUrl.startsWith("exact-vec:") && imageBitmap(node) == null) return false
     for (id in node.children) {
         val child = scene.nodeById(id) ?: return false
         if (!child.isDialogRoot && !child.unseen && !child.isCovered && !canDraw(child)) return false
@@ -51,12 +60,21 @@ internal fun ExactCanvasView.sharePicture(node: SceneNode, remaining: Long): Bit
     val h = height.roundToInt()
     check(w > 0 && h > 0 && w.toLong() * h <= remaining && canDraw(node))
     val picture = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-    drawNodeBody(Canvas(picture), node, width, height, childrenCanCache = false, childCacheDepth = 1, suppressVideoPunch = true)
-    return picture
+    try {
+        val canvas = ShareCanvas(picture)
+        withLooks {
+            drawNodeBody(canvas, node, width, height, childrenCanCache = false, childCacheDepth = 1, suppressVideoPunch = true)
+        }
+        check(canvas.complete)
+        return picture
+    } catch (failure: Throwable) {
+        picture.recycle()
+        throw failure
+    }
 }
 
 /** Use a private folder outside the three app:/ roots. No path comes from the request. */
-private fun ExactActivity.savePictures(pictures: List<Bitmap>, send: Intent) {
+private fun ExactActivity.savePictures(pictures: List<Bitmap>, send: Intent): List<File> {
     val folder = File(cacheDir, "exact-share")
     check(folder.mkdirs() || folder.isDirectory)
     val expired = System.currentTimeMillis() - 3_600_000L
@@ -79,7 +97,8 @@ private fun ExactActivity.savePictures(pictures: List<Bitmap>, send: Intent) {
         for (i in 1 until streams.size) clip.addItem(ClipData.Item(streams[i]))
         send.clipData = clip
         send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-    } catch (failure: Exception) {
+        return files
+    } catch (failure: Throwable) {
         files.forEach { it.delete() }
         throw failure
     }
@@ -115,6 +134,12 @@ internal fun ExactActivity.sharePictures(header: String, send: Intent, current: 
         postOwnerResult {
             if (current()) {
                 if (saved.isSuccess) showShareSheet(send) else refused()
+            } else if (saved.isSuccess) {
+                thread(name = "ExactShareCleanup") {
+                    saved.getOrThrow().forEach { it.delete() }
+                    postOwnerResult { finishShare() }
+                }
+                return@postOwnerResult
             }
             finishShare()
         }

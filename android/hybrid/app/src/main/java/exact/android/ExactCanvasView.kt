@@ -47,10 +47,7 @@ class ExactCanvasView(
 
     private var showsLooks = false
 
-    /**
-     * Put the fills of keyframes, the paint of the pointer and that of a press on the scene, each over the last.
-     * False where they are there already.
-     */
+    /** Only the outer draw applies keyframes, hover and press, in that order, and restores them. */
     private fun beginLooks(): Boolean {
         if (showsLooks) return false
         showsLooks = true
@@ -71,8 +68,11 @@ class ExactCanvasView(
     /** Place views over the canvas by the paint that shows. */
     internal fun withLooks(place: () -> Unit) {
         val looks = beginLooks()
-        place()
-        if (looks) endLooks()
+        try {
+            place()
+        } finally {
+            if (looks) endLooks()
+        }
     }
     internal fun hasActiveGestureTransforms(): Boolean =
         gestures.hasActiveTransforms() || SCROLL_ZOOM && scene.anyZoomed()
@@ -910,7 +910,7 @@ class ExactCanvasView(
                 val bmp = imageBitmap(node)
                 if (bmp != null) {
                     primitives.drawFittedBitmap(canvas, bmp, node, wPx, hPx, hasRadius)
-                }
+                } else canvas.missingShareImage(wPx, hPx)
             }
         }
 
