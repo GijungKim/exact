@@ -300,11 +300,17 @@ impl Operations for Provider {
             "burst" => for i in 1..=10 { sender.send(i as f64)?; },
             _ => {
                 let (closed, hook) = std::sync::mpsc::channel();
+                let quit = args.mode.strip_prefix("quit:").map(str::to_owned);
                 let waiting = format!("{}.waiting", args.mode);
                 sender.on_close(move || {
                     unsafe extern "C" { fn pthread_main_np() -> i32; }
                     // SAFETY: Darwin accepts this query on any thread.
                     assert_eq!(unsafe { pthread_main_np() }, 0);
+                    if let Some(path) = quit {
+                        std::fs::File::create(&path).unwrap().sync_all().unwrap();
+                        std::fs::write(path, "closed").unwrap();
+                        return;
+                    }
                     std::fs::write(&waiting, "").unwrap();
                     while std::path::Path::new(&waiting).exists() {
                         std::thread::sleep(std::time::Duration::from_millis(50));
@@ -313,7 +319,7 @@ impl Operations for Provider {
                 });
                 std::thread::spawn(move || {
                     while sender.send(1.).is_ok() {}
-                    hook.recv().unwrap();
+                    if hook.recv().is_err() { return; }
                     assert!(sender.closed());
                     std::fs::write(args.mode, "closed").unwrap();
                 });
@@ -753,10 +759,32 @@ extension ExactSDKHost: ModuleServiceLifetime {}
         while !FileManager.default.fileExists(atPath: marker.path) {
           try await Task.sleep(for: .milliseconds(50))
         }
+        #if os(macOS)
+          // A hook waiting for the main thread must not block quit past its deadline.
+          if marker != path { AppModuleHost.finishClosingStreams(until: .now()) }
+        #endif
         try FileManager.default.removeItem(at: marker)
       }
       _ = await subscription.result
     }
+    #if os(macOS)
+      host = AppModuleHost.owned(by: owner)
+      let path = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+      defer { try? FileManager.default.removeItem(at: path) }
+      var ready = false
+      let live = Task {
+        try await invoke(123, "samples", ["mode": "quit:" + path.path]) { _ in
+          ready = true
+          return true
+        }
+      }
+      while !ready { await Task.yield() }
+      AppModuleHost.detach(from: owner)
+      AppModuleHost.finishClosingStreams()
+      let saved = try? String(contentsOf: path, encoding: .utf8)
+      precondition(saved == "closed", "Quit returned before the Rust stream finished closing")
+      _ = await live.result
+    #endif
     print("retired")
   }
 }

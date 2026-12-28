@@ -4,6 +4,9 @@ private final class RustStream: @unchecked Sendable {
   let pointer: OpaquePointer
   private let lock = NSLock()
   private var stopping = false
+  #if os(macOS)
+    private var quitObserver: NSObjectProtocol?
+  #endif
 
   init(
     _ worker: RustWorker, _ ticket: UInt64, _ name: String, _ fields: Data,
@@ -37,13 +40,30 @@ private final class RustStream: @unchecked Sendable {
     guard !stopping else { return }
     stopping = true
     // A hook may run arbitrary provider code. Keep the worker alive until it has run.
+    #if os(macOS)
+      let finished = DispatchGroup()
+      finished.enter()
+      quitObserver = NotificationCenter.default.addObserver(
+        forName: Notification.Name("ExactMacClosingStreams"), object: nil, queue: nil
+      ) { note in
+        if let deadline = note.object as? DispatchTime { _ = finished.wait(timeout: deadline) }
+      }
+    #endif
     DispatchQueue.global().async { [self] in
       exact_module_moduleName_cancel(worker.pointer, ticket)
       exact_module_moduleName_stop(pointer)
+      #if os(macOS)
+        finished.leave()
+      #endif
     }
   }
 
-  deinit { exact_module_moduleName_free(pointer) }
+  deinit {
+    #if os(macOS)
+      if let quitObserver { NotificationCenter.default.removeObserver(quitObserver) }
+    #endif
+    exact_module_moduleName_free(pointer)
+  }
 }
 
 extension RustProvider {
