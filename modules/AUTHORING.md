@@ -4962,6 +4962,18 @@ On Apple, `media.microphone` needs a nonblank purpose in
 `apple.permissions.NSMicrophoneUsageDescription`, and `photos.library`
 needs one in `apple.permissions.NSPhotoLibraryUsageDescription`.
 
+For [photo access on Android through API 32](https://developer.android.com/about/versions/14/changes/partial-photo-video-access),
+limit the legacy permission in the module's `android/AndroidManifest.xml`.
+
+```xml
+<uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE"
+                 android:maxSdkVersion="32"/>
+```
+
+Approve the permission by name in `android.permissions`. The limit also
+applies if another module requests the same permission without a limit.
+On newer Android versions, declare and request the media permissions you use.
+
 For Sign in with Apple on iOS and macOS, declare `requires signin.apple`
 in the provider's `module.contract` and add `"signin.apple"` to `grants`
 in `app.json`. When the app links that provider, Exact requests the
