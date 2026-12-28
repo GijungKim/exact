@@ -627,7 +627,9 @@ In the installed `rust/Cargo.toml`, set `default = ["audio"]` under
 `[features]`, or `default = ["audio", "hevc"]` to also use the encoder.
 In `module.contract`, put
 `enum WindowAudioScope = "application" | "process-tree"` above `module:`
-and `read windowAudioScope() -> WindowAudioScope` under it.
+and `read windowAudioScope() -> WindowAudioScope` under it. If the module
+also targets macOS, implement `windowAudioScope()` in `macos/Provider.swift`
+too. The declaration applies to both providers.
 
 Read `windowAudioScope()` before opening the picker so you can explain
 what the person will share. Windows returns `"process-tree"`. Sound can
@@ -649,9 +651,10 @@ serially. Return promptly. Copy any samples you need after the call.
   unreliable timestamps and marks the next one. The app handles gaps,
   mixing, encoding and files.
 
-Closing the `windowCapture` stream stops both workers. If Windows cannot
-capture the selected [process tree](https://learn.microsoft.com/en-us/samples/microsoft/windows-classic-samples/applicationloopbackaudio-sample/),
-the stream ends with `audio-unavailable`. A quiet source is valid. The
+Closing the `windowCapture` stream stops both workers. Closing the
+selected window ends the stream with `window-closed`, even while audio
+starts. Any error starting or capturing [process tree audio](https://learn.microsoft.com/en-us/samples/microsoft/windows-classic-samples/applicationloopbackaudio-sample/)
+ends the stream with `audio-unavailable`. A quiet source is valid. The
 worker never opens a system-wide loopback stream or a microphone.
 
 ### Encode the window on macOS

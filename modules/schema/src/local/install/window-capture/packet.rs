@@ -47,3 +47,11 @@ impl<F: FnMut(Sample<'_>)> Packets<F> {
         }
     }
 }
+
+pub(super) fn audio_error(window_open: bool) -> &'static str {
+    if window_open {
+        "audio-unavailable"
+    } else {
+        "window-closed"
+    }
+}

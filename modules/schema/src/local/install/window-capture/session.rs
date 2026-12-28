@@ -256,7 +256,7 @@ fn capture(
         session.StartCapture()?;
         #[cfg(feature = "audio")]
         let Ok(_audio) = audio::start(&window, inbox, audio::probe()) else {
-            inbox.stop("audio-unavailable");
+            inbox.stop(audio::failure(window.hwnd));
             return Ok(());
         };
         let mut slots = Slots::default();

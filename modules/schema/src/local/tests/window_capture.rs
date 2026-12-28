@@ -276,3 +276,41 @@ fn joining_a_failed_worker_during_capture_leaves_finish_failed() {
     assert_eq!(worker.join("panic"), Err("output"));
     assert_eq!(worker.finish(Duration::ZERO, "shutdown"), Err("shutdown"));
 }
+
+#[test]
+fn window_audio_scope_is_a_read_on_both_desktop_providers() {
+    use crate::{codegen, local, Target};
+    let app = super::App::new();
+    let id = "local/window-capture";
+    app.file(
+        "app.json",
+        r#"{"packages":["local/window-capture"],"grants":["device.window-capture"]}"#,
+    );
+    for (path, mut text) in local::install::files("window-capture").unwrap() {
+        if path == "module.contract" {
+            text = text
+                .replace(
+                    "module:",
+                    "enum WindowAudioScope = \"application\" | \"process-tree\"\n\nmodule:",
+                )
+                .replace(
+                    "  stream",
+                    "  read windowAudioScope() -> WindowAudioScope\n  stream",
+                );
+        }
+        app.file(&format!("modules/window-capture/{path}"), &text);
+    }
+    let schema = local::load(&app.0, id, Target::Windows).unwrap();
+    let rust = codegen::generate_rust_provider(&schema, Target::Windows).unwrap();
+    assert!(rust.contains("fn window_audio_scope("));
+    assert!(rust.contains(r#"WindowAudioScope::ProcessTree => "process-tree""#));
+    let mac = local::load(&app.0, id, Target::Macos).unwrap();
+    let swift = codegen::generate_swift6(&mac, "core", "ExactModules").unwrap();
+    assert!(swift.content.contains("func windowAudioScope("));
+}
+
+#[test]
+fn a_closed_window_takes_priority_over_an_audio_error() {
+    assert_eq!(packet::audio_error(false), "window-closed");
+    assert_eq!(packet::audio_error(true), "audio-unavailable");
+}

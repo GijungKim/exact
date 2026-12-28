@@ -1,4 +1,4 @@
-//! WASAPI loopback for the process selected in the window picker and its children.
+// WASAPI loopback for the process selected in the window picker and its children.
 use super::{apartment, picker::Selection, Inbox};
 use std::{
     mem::ManuallyDrop,
@@ -19,7 +19,7 @@ use windows::{
             },
             Variant::VT_BLOB,
         },
-        UI::WindowsAndMessaging::GetWindowThreadProcessId,
+        UI::WindowsAndMessaging::{GetWindowThreadProcessId, IsWindow},
     },
 };
 
@@ -146,6 +146,19 @@ pub(super) fn start(
     inbox: &Arc<Inbox>,
     receive: impl FnMut(Sample<'_>) + Send + 'static,
 ) -> Result<Worker> {
+    start_with(window, inbox, receive, activate)
+}
+
+pub(super) fn failure(hwnd: HWND) -> &'static str {
+    packet::audio_error(unsafe { IsWindow(Some(hwnd)).as_bool() })
+}
+
+fn start_with(
+    window: &Selection,
+    inbox: &Arc<Inbox>,
+    receive: impl FnMut(Sample<'_>) + Send + 'static,
+    activate: impl FnOnce(u32, &Event) -> Result<Option<IAudioClient>> + Send + 'static,
+) -> Result<Worker> {
     let (handle, thread_id, process) = (window.hwnd.0 as isize, window.thread, window.process);
     let selected = move || {
         let mut owner = 0;
@@ -160,8 +173,16 @@ pub(super) fn start(
     let cancel = stop.clone();
     let thread = thread::Builder::new()
         .spawn(move || {
-            if record(process, selected, &cancel, &inbox, receive).is_err() {
-                inbox.stop("audio-unavailable");
+            if record(
+                || activate(process, &cancel),
+                selected,
+                &cancel,
+                &inbox,
+                receive,
+            )
+            .is_err()
+            {
+                inbox.stop(failure(HWND(handle as _)));
             }
         })
         .map_err(|_| Error::empty())?;
@@ -172,7 +193,7 @@ pub(super) fn start(
 }
 
 fn record(
-    process: u32,
+    activate: impl FnOnce() -> Result<Option<IAudioClient>>,
     selected: impl Fn() -> bool,
     stop: &Event,
     inbox: &Inbox,
@@ -180,7 +201,7 @@ fn record(
 ) -> Result<()> {
     let _apartment = apartment()?;
     let ready = Event::new()?;
-    let Some(client) = activate(process, stop)? else {
+    let Some(client) = activate()? else {
         return Ok(());
     };
     // Recheck the original picker row after asynchronous activation.
@@ -239,13 +260,18 @@ fn read(
     unsafe {
         reader.GetBuffer(&mut data, &mut count, &mut flags, None, Some(&mut qpc))?;
         if count == 0 {
-            return Ok(());
+            return reader.ReleaseBuffer(0);
         }
         let flagged = |flag: _AUDCLNT_BUFFERFLAGS| flags & flag.0 as u32 != 0;
         let frames = if flagged(AUDCLNT_BUFFERFLAGS_SILENT) {
             Frames::Silence(count)
         } else {
-            Frames::Pcm(std::slice::from_raw_parts(data.cast(), count as usize))
+            let pcm = data.cast::<[i16; 2]>();
+            if pcm.is_null() || !pcm.is_aligned() {
+                reader.ReleaseBuffer(count)?;
+                return Err(Error::empty());
+            }
+            Frames::Pcm(std::slice::from_raw_parts(pcm, count as usize))
         };
         let time = (!flagged(AUDCLNT_BUFFERFLAGS_TIMESTAMP_ERROR)).then_some(qpc);
         let gap = flagged(AUDCLNT_BUFFERFLAGS_DATA_DISCONTINUITY);
