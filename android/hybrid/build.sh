@@ -369,6 +369,7 @@ done
 # The file of each row is there when the modules of the app have that part.
 for row in \
     has_open_url:url/OpenUrlGrants.kt \
+    has_share_pictures:SharedPngs.kt \
     has_canvas_capture:capture/CaptureGrants.kt \
     has_local_calls:calls.kt \
     has_launch:launch.kt \
@@ -1010,16 +1011,6 @@ set --
 host_dir="$root/android/hybrid/app/src/main/java/exact/android"
 for f in "$host_dir"/*.kt; do
     base=$(basename "$f")
-    if [ "$base" = HapticsStub.kt ] && [ "$has_haptics" = 1 ]; then
-        f="$root/android/hybrid/app/src/main/java/exact/android/haptics/Haptics.kt"
-    fi
-    if [ "$base" = ShareStub.kt ] && [ "$has_share" = 1 ]; then
-        f="$root/android/hybrid/app/src/main/java/exact/android/url/Share.kt"
-    fi
-    if [ "$base" = OpenUrlStub.kt ] && [ "$has_open_url" = 1 ]; then
-        set -- "$@" "$nv_stage/src/url/OpenUrlGrants.kt"
-        f="$root/android/hybrid/app/src/main/java/exact/android/url/OpenUrl.kt"
-    fi
     if [ "$base" = CanvasCaptureStub.kt ] && [ "$has_canvas_capture" = 1 ]; then
         set -- "$@" "$nv_stage/src/capture/CaptureGrants.kt"
         [ "$has_images$has_video$has_audio$has_app_upload" != 0000 ] || set -- "$@" "$host_dir/images/AppFiles.kt"
@@ -1073,6 +1064,10 @@ for f in "$host_dir"/*.kt; do
         PinchesStub.kt) [ "$has_pinch" = 0 ] || f="$host_dir/gestures/Pinches.kt" ;;
         ScrollZoomStub.kt) [ "$has_scroll_zoom" = 0 ] || f="$host_dir/scroll/ScrollZoom.kt" ;;
         RevealResultsStub.kt) [ "$has_reveal_results" = 0 ] || f="$host_dir/lists/RevealResults.kt" ;;
+        HapticsStub.kt) [ "$has_haptics" = 0 ] || f="$host_dir/haptics/Haptics.kt" ;;
+        OpenUrlStub.kt) [ "$has_open_url" = 0 ] || { set -- "$@" "$nv_stage/src/url/OpenUrlGrants.kt"; f="$host_dir/url/OpenUrl.kt"; } ;;
+        ShareStub.kt) [ "$has_share" = 0 ] || f="$host_dir/url/Share.kt" ;;
+        SharePicturesStub.kt) [ "$has_share_pictures" = 0 ] || f="$host_dir/url/SharePictures.kt" ;;
         ScrollSnapStub.kt) [ "$has_scroll_snap" = 0 ] || f="$host_dir/scroll/ScrollSnap.kt" ;;
         PopoverAnchorStub.kt) [ "$has_popover_anchor" = 0 ] || f="$host_dir/dialogs/PopoverAnchor.kt" ;;
         DialogBackdropStub.kt) [ "$has_dialog_backdrop" = 0 ] || f="$host_dir/dialogs/DialogBackdrop.kt" ;;
@@ -1081,7 +1076,7 @@ for f in "$host_dir"/*.kt; do
         SharedElementsStub.kt) [ "$has_shared_elements" = 0 ] || f="$host_dir/motion/SharedElements.kt" ;;
         ExitMotionStub.kt)
             [ "$has_exit_motion" = 0 ] || f="$host_dir/motion/ExitMotion.kt"
-            [ "$has_exit_motion$has_shared_elements" = 00 ] || set -- "$@" "$host_dir/motion/InView.kt"
+            [ "$has_exit_motion$has_shared_elements$has_share_pictures" = 000 ] || set -- "$@" "$host_dir/motion/InView.kt"
             ;;
         RouteZoomStub.kt) [ "$has_route_zoom" = 0 ] || f="$host_dir/motion/RouteZoom.kt" ;;
         SoundsStub.kt) [ "$has_sounds" = 0 ] || { set -- "$@" "$stage/SoundSession.kt" "$host_dir/sounds/SoundOutput.kt"; f="$host_dir/sounds/Sounds.kt"; } ;;
@@ -1428,7 +1423,7 @@ else
         compile_host "$@"
     fi
 
-    if [ "$has_native_views$has_local_calls$has_frame_tabs" != "000" ]; then
+    if [ "$has_native_views$has_local_calls$has_frame_tabs$has_share_pictures" != "0000" ]; then
         mkdir -p "$stage/app-module-classes"
         app_module_cp="$android_jar:$kotlin_stdlib"
         for lib in "$nv_stage/exact-native-api.jar" "$nv_stage"/src/*.jar; do
