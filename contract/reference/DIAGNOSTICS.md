@@ -12577,7 +12577,7 @@ the watch shows one tab's routes; declare one `tab` in the watch entry's routes
 ### `watch-unanswered`
 
 ```text
-the watch app sends no requests and carries no `app.ts` or Rust crate, so nothing answers `…`; keep the value in a `state`, and name that state in `watch.sync` to send it from the iPhone
+nothing answers `…` on the watch. Keep the value in a `state` and name it in `watch.sync` to send it from the iPhone.…
 ```
 
 ### `watch-undrawn`

@@ -528,8 +528,11 @@ An iOS background handler can await an `async` operation from a `local/*` packag
 
 In `app.json`, set `"watch": {"source": "watch.contract", "component": "Workout"}`. Put
 `watch.contract` beside `app.contract` and declare `Workout` first. The watch app runs this
-Contract alone, also with the iPhone out of reach. `app.ts`, the app's Rust crates and its
-network requests stay on the phone, so `exact check ios` refuses a `resource` that asks them.
+Contract even with the iPhone out of reach. `app.ts` and network requests stay on the phone.
+For an app with a live Rust data source declared in `rust.module.package`, use the same
+`resource` calls on the watch. The first such call in the plan selects the data crate for
+the watch build. The watch opens its own instance, so use `watch.sync` for shared state.
+A watch that uses only built-in sources such as `exactTime()` links no app crate.
 
 ```contract
 component Workout:
