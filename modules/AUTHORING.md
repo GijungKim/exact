@@ -4606,25 +4606,14 @@ component App:
         button "Start" press=start
 ```
 
-Edit the installed `modules/camera/apple/Provider.swift`. In
-`Capture.start`, replace `AVCaptureDevice.default(for: .video)` with
-`previewCamera()`. This selects the rear camera on iPhone and keeps
-the default camera on Mac.
-
-Add these definitions at file scope. The label reports availability to the
-operator. Only the content inside `CameraCaptureAccessory` goes outside.
+The preview uses the rear camera on iPhone by default. Add these
+definitions at file scope in `modules/camera/apple/Provider.swift`.
+The label reports availability to the operator. Only the content inside
+`CameraCaptureAccessory` goes outside.
 Keep the registration in place while unavailable so iOS can report when
 it becomes available again.
 
 ```swift
-private func previewCamera() -> AVCaptureDevice? {
-  #if os(iOS)
-    return AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back)
-  #else
-    return AVCaptureDevice.default(for: .video)
-  #endif
-}
-
 #if os(iOS)
 import SwiftUI
 
@@ -4686,16 +4675,15 @@ camera view's nearest controller while the preview is in a window.
   #endif
 ```
 
-In `Feed`, add this method. Each mount keeps one model and hosting
-controller. Changing the sentence leaves the availability observer in
-place. The installed `destroy()` requests that capture stop on its queue.
+Add these lines at the start of the existing `Feed.update(_:)`, before
+`guard preview.select(props.front)`. Pressing **Next** changes the
+sentence even when the lens stays the same. The preview keeps its
+hosting controller and availability observer.
 
 ```swift
-  #if os(iOS)
-  override func update(_ props: Props) {
-    surface.model.sentence = props.sentence
-  }
-  #endif
+    #if os(iOS)
+      surface.model.sentence = props.sentence
+    #endif
 ```
 
 If a router keeps the camera screen mounted, set `active` to false

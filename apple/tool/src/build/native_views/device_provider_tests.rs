@@ -269,17 +269,18 @@ fn camera_prompt_guide() {
     contract.push_str(&format!("\n    {}\n", literal("prop sentence")));
     fs::write(schema, contract).unwrap();
     let provider = camera.join("apple/Provider.swift");
-    let mut source = fs::read_to_string(&provider).unwrap().replace(
-        "AVCaptureDevice.default(for: .video)",
-        literal("previewCamera()"),
-    );
-    source.insert_str(
-        source.find("private final class Surface").unwrap(),
-        swift.next().unwrap(),
-    );
-    for marker in ["  let image =", "  override func destroy()"] {
-        source.insert_str(source.find(marker).unwrap(), swift.next().unwrap());
+    let mut source = fs::read_to_string(&provider).unwrap();
+    source.push_str(swift.next().unwrap());
+    for marker in [
+        "private final class Surface: ExactNativeView {\n",
+        "override func update(_ props: Props) {\n",
+    ] {
+        let at = source
+            .find(marker)
+            .unwrap_or_else(|| panic!("missing camera prompt insertion point: {marker}"));
+        source.insert_str(at + marker.len(), swift.next().unwrap());
     }
+    assert!(swift.next().is_none());
     fs::write(provider, source).unwrap();
     compile_app(app);
 }
