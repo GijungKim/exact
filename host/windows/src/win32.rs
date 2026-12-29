@@ -309,9 +309,6 @@ struct Port {
     kind: Option<shell::WindowKind>,
     #[cfg(feature = "resident")]
     keep: bool,
-    /// A saved maximized window that has yet to be shown.
-    #[cfg(feature = "resident")]
-    maximize: std::cell::Cell<bool>,
     #[cfg(feature = "tray")]
     tray: Option<tray::Tray>,
     #[cfg(feature = "tray")]
@@ -479,8 +476,6 @@ unsafe fn pump<C: crate::Sources>(hwnd: HWND, app: App<C>) -> Result<(), String>
         kind: app.shell.as_ref().map(|s| s.kind),
         #[cfg(feature = "resident")]
         keep: app.shell.as_ref().is_some_and(|s| s.keep),
-        #[cfg(feature = "resident")]
-        maximize: std::cell::Cell::new(hidden && maximized),
         #[cfg(feature = "tray")]
         tray: app
             .program
@@ -562,7 +557,7 @@ unsafe fn pump<C: crate::Sources>(hwnd: HWND, app: App<C>) -> Result<(), String>
     if hidden {
         // Let Windows apply the launcher's first show command now, before focus().
         ShowWindow(hwnd, SW_HIDE);
-        port.targets.look.kept.turn();
+        port.targets.look.kept.hide(maximized);
     }
     if !hidden && IsWindowVisible(hwnd) == 0 {
         ShowWindow(hwnd, SW_SHOWNORMAL);
@@ -626,7 +621,7 @@ unsafe fn pump<C: crate::Sources>(hwnd: HWND, app: App<C>) -> Result<(), String>
     drop(panel);
     // Leave the saved maximized placement alone if the window never came up.
     #[cfg(feature = "resident")]
-    let place = place.filter(|_| !port.maximize.get());
+    let place = place.filter(|_| !port.targets.look.kept.maximize());
     #[cfg(feature = "shell")]
     if let Some(file) = &place {
         #[cfg(feature = "resident")]

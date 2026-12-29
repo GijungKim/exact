@@ -551,12 +551,16 @@ component App:
         assert!(isolated::private(desktop)?, "not on the private desktop");
         let exe = program.to_str().unwrap();
         let again = || process::start(desktop, exe, "");
-        let hidden = |maximized: bool| -> Result<()> {
+        let hidden = || -> Result<Window> {
             let (process, pid) = process::launch(desktop, exe, "", None, None, Some(SW_HIDE))?;
             let window = Window::found(process, pid, false)?;
             window.shows("Went on true");
             assert!(!IsWindowVisible(window.hwnd).as_bool());
             window.shows("Returns 0");
+            assert!(!IsZoomed(window.hwnd).as_bool());
+            Ok(window)
+        };
+        let reopen = |window: Window, maximized: bool| -> Result<()> {
             ended(&again()?.0)?;
             window.wait_visible(true);
             window.shows("Returns 1");
@@ -565,8 +569,8 @@ component App:
             ended(&window.process)
         };
         // The launcher can hide the first window, with or without saved bounds.
-        hidden(false)?;
-        hidden(false)?;
+        reopen(hidden()?, false)?;
+        reopen(hidden()?, false)?;
 
         let window = Window::open(desktop, program)?;
         window.shows("Went on false");
@@ -594,13 +598,38 @@ component App:
         iconic(false);
         window.shows("Returns 2");
 
+        let bounds = |hwnd| -> Result<RECT> {
+            let mut place = WINDOWPLACEMENT {
+                length: size_of::<WINDOWPLACEMENT>() as u32,
+                ..Default::default()
+            };
+            GetWindowPlacement(hwnd, &mut place)?;
+            Ok(place.rcNormalPosition)
+        };
+        SetWindowPos(
+            window.hwnd,
+            None,
+            30,
+            40,
+            640,
+            480,
+            SWP_NOZORDER | SWP_NOACTIVATE,
+        )?;
+        let saved = bounds(window.hwnd)?;
         ShowWindowAsync(window.hwnd, SW_MAXIMIZE).ok()?;
         until("the window to maximize", || {
             IsZoomed(window.hwnd).as_bool().then_some(())
         });
         window.press("Quit")?;
         ended(&window.process)?;
-        hidden(true)?;
+        // Quitting before the first open must preserve the maximized placement.
+        let window = hidden()?;
+        assert_eq!(bounds(window.hwnd)?, saved);
+        window.press("Quit")?;
+        ended(&window.process)?;
+        let window = hidden()?;
+        assert_eq!(bounds(window.hwnd)?, saved);
+        reopen(window, true)?;
 
         // `exact dev windows` closes its input to end the app. This start has none.
         let (dev, _) = process::start(desktop, program.to_str().unwrap(), "--dev")?;

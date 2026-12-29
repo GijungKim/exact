@@ -8,19 +8,32 @@ const HIDE: u32 = WM_APP + 46;
 const SHOW: u32 = WM_APP + 47;
 const FILL: u32 = WM_APP + 53;
 
-/// How often the window was hidden or came back. The number is odd while it is hidden.
+/// The window thread publishes visibility and the 16-bit return count together.
 #[derive(Default)]
 pub(crate) struct Kept(AtomicU32);
 
+const HIDDEN: u32 = 1 << 16;
+const MAXIMIZE: u32 = 1 << 17;
+
 impl Kept {
-    /// Whether the window is hidden, and how often it came back.
     pub(super) fn now(&self) -> (bool, u16) {
-        let turns = self.0.load(Ordering::Acquire);
-        (turns % 2 == 1, (turns / 2) as u16)
+        let state = self.0.load(Ordering::Acquire);
+        (state & HIDDEN != 0, state as u16)
     }
 
-    pub(super) fn turn(&self) {
-        self.0.fetch_add(1, Ordering::AcqRel);
+    /// A saved maximized placement waits for the first explicit open.
+    pub(super) fn maximize(&self) -> bool {
+        self.0.load(Ordering::Acquire) & MAXIMIZE != 0
+    }
+
+    pub(super) fn hide(&self, maximized: bool) {
+        let flags = HIDDEN | if maximized { MAXIMIZE } else { 0 };
+        self.0.fetch_or(flags, Ordering::Release);
+    }
+
+    fn show(&self, restores: u16) {
+        self.0
+            .store(restores.wrapping_add(1).into(), Ordering::Release);
     }
 }
 
@@ -72,23 +85,24 @@ fn stays(port: &Port) -> bool {
 
 pub(super) unsafe fn handle(port: &Port, message: u32, w: usize) -> Option<isize> {
     let (hwnd, kept) = (port.hwnd, &port.targets.look.kept);
-    let hidden = kept.now().0;
+    let (hidden, restores) = kept.now();
     match message {
         // `Window::close` sends another number and ends the app.
         HIDE | WM_CLOSE if w == 0 && stays(port) => {
             if !hidden {
                 EndMenu();
-                kept.turn();
+                kept.hide(false);
                 ShowWindow(hwnd, SW_HIDE);
             }
         }
         SHOW => {
+            let maximize = kept.maximize();
             if hidden {
-                kept.turn();
+                kept.show(restores);
             }
             if IsIconic(hwnd) != 0 {
                 ShowWindow(hwnd, SW_RESTORE);
-            } else if port.maximize.take() {
+            } else if maximize {
                 ShowWindow(hwnd, SW_SHOWMAXIMIZED);
             } else if hidden {
                 ShowWindow(hwnd, SW_SHOW);
