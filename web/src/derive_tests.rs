@@ -156,6 +156,22 @@ fn a_cached_derive_reads_a_visit_draft_once() {
 }
 
 #[test]
+fn forwarding_a_derived_row_field_reads_its_draft_once() {
+    let source = include_str!("../tests/fixtures/reply-visits.contract")
+        .replace(
+            "action edit",
+            "derive row = Detail(labels=[draft])\n  derive echo = row.labels\n  action edit",
+        )
+        .replace("value=draft", "value=(echo.at(0) ?? \"\")");
+    let compiled = contract::compile(&source).unwrap();
+    let plan = Plan::new(&compiled);
+    plan.facts.derive_cache.set(true);
+    plan.facts.joined.set(true).unwrap();
+    define(&plan, 1).unwrap();
+    assert_eq!(prelude(&plan).matches("routeLocal(").count(), 1);
+}
+
+#[test]
 fn only_arguments_independent_of_the_row_share_a_cache_entry() {
     let compiled = contract::compile(
         r#"component App:
