@@ -631,6 +631,17 @@ component App:
         assert_eq!(bounds(window.hwnd)?, saved);
         reopen(window, true)?;
 
+        // Request the window as soon as it can answer, before waiting for a frame.
+        let (process, pid) = process::launch(desktop, exe, "", None, None, Some(SW_HIDE))?;
+        until("the first accepted open", || {
+            exact_windows::raise(pid).then_some(())
+        });
+        let window = Window::found(process, pid, true)?;
+        window.shows("Returns 1");
+        assert!(IsZoomed(window.hwnd).as_bool());
+        window.press("Quit")?;
+        ended(&window.process)?;
+
         // `exact dev windows` closes its input to end the app. This start has none.
         let (dev, _) = process::start(desktop, program.to_str().unwrap(), "--dev")?;
         ended(&dev)
@@ -782,8 +793,19 @@ fn seeded_an_icon_opens_its_menu_and_brings_the_window_back() -> Result<()> {
 "##;
     unsafe fn check(desktop: &HSTRING, program: &Path) -> Result<()> {
         use taskbar::{Taskbar, CLICK, MENU};
+        assert!(isolated::private(desktop)?);
         let taskbar = Taskbar::open(desktop);
-        let window = Window::open(desktop, program)?;
+        // No icon on the first frame, so the window must open.
+        let (process, pid) = process::launch(
+            desktop,
+            program.to_str().unwrap(),
+            "",
+            None,
+            None,
+            Some(SW_HIDE),
+        )?;
+        let window = Window::found(process, pid, true)?;
+        assert!(taskbar.icon().is_none());
         // The action that places the icon may hide the window too.
         window.press("Start")?;
         window.wait_visible(false);

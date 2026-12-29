@@ -522,6 +522,12 @@ unsafe fn pump<C: crate::Sources>(hwnd: HWND, app: App<C>) -> Result<(), String>
         targets: targets.clone(),
         tx,
     });
+    #[cfg(feature = "resident")]
+    if hidden {
+        // Consume the launcher's show command before a second start can reach the port.
+        ShowWindow(hwnd, SW_HIDE);
+        port.targets.look.kept.hide(maximized);
+    }
     SetLastError(0);
     SetWindowLongPtrW(hwnd, GWLP_USERDATA, &*port as *const Port as isize);
     if GetLastError() != 0 {
@@ -553,12 +559,6 @@ unsafe fn pump<C: crate::Sources>(hwnd: HWND, app: App<C>) -> Result<(), String>
     let dpi = targets.look.dpi(hwnd);
     #[cfg(not(feature = "appearance"))]
     let dpi = GetDpiForWindow(hwnd);
-    #[cfg(feature = "resident")]
-    if hidden {
-        // Let Windows apply the launcher's first show command now, before focus().
-        ShowWindow(hwnd, SW_HIDE);
-        port.targets.look.kept.hide(maximized);
-    }
     if !hidden && IsWindowVisible(hwnd) == 0 {
         ShowWindow(hwnd, SW_SHOWNORMAL);
     }

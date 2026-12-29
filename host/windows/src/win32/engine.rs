@@ -206,6 +206,9 @@ pub(super) fn engine<C: crate::Sources>(
         let mut minimized_at = 0;
         #[cfg(feature = "tray")]
         let (mut icons, mut commands) = (tray::Painter::default(), None);
+        #[cfg(feature = "tray")]
+        let mut needs_icon =
+            targets.look.kept.now().0 && !app.shell.as_ref().is_some_and(|s| s.keep);
         let mut caption = String::new();
         #[cfg(not(feature = "shell"))]
         let untitled = "Exact".to_owned();
@@ -319,6 +322,10 @@ pub(super) fn engine<C: crate::Sources>(
             // The window hides only once an icon can bring it back.
             #[cfg(feature = "tray")]
             {
+                // Only the first frame can tell whether a conditional status item is present.
+                if std::mem::take(&mut needs_icon) && display.host.statuses().is_empty() {
+                    resident::ask(handle, true);
+                }
                 icons.publish(&display.host, &targets.tray);
                 bar::publish(&display.host, &targets.bar, &mut commands, handle);
             }
