@@ -599,9 +599,8 @@ func macMouseGesture(_: Snapshot, _: UInt32) -> Bool { true }
     ]);
     if gestures {
         swift_sources!(swift; selected.swipe_cues => [
-            "let changesSwipeCues = true\n",
             include_str!("../swift/SwipeCues.swift")
-        ] else r#"let changesSwipeCues = false
+        ] else r#"
 @MainActor extension MacGestureInput {
   func playHaptic(_: UInt32, in _: SessionView, swipe _: Bool) {}
 }
