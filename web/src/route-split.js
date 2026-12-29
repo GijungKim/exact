@@ -109,16 +109,15 @@ function routeSplitSyncRail(host,activeCols,w,fold){
         e.preventDefault();
         sep.setPointerCapture?.(e.pointerId);
         const startX=e.clientX,startW=sep._curW,sign=direction();
-        const onMove=ev=>resize(startW+sign*(ev.clientX-startX));
-        const onUp=ev=>{
-          sep.releasePointerCapture?.(ev.pointerId);
-          sep.removeEventListener('pointermove',onMove);
-          sep.removeEventListener('pointerup',onUp);
-          sep.removeEventListener('pointercancel',onUp);
+        const drag=new AbortController();
+        const follow=ev=>{
+          if(ev.pointerId!==e.pointerId)return;
+          if(ev.type==='pointermove')resize(startW+sign*(ev.clientX-startX));
+          else drag.abort();
         };
-        sep.addEventListener('pointermove',onMove);
-        sep.addEventListener('pointerup',onUp);
-        sep.addEventListener('pointercancel',onUp);
+        for(const type of ['pointermove','pointerup','pointercancel','lostpointercapture']){
+          sep.addEventListener(type,follow,{signal:drag.signal});
+        }
       });
       sep.addEventListener('keydown',e=>{
         const step=(e.shiftKey?64:16)*direction();

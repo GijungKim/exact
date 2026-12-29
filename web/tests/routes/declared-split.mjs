@@ -122,9 +122,13 @@ export function declaredSplitTests({ test, afterAll }) {
     const { x, y, height } = await separator.boundingBox();
     await page.mouse.move(x + 4, y + height / 2);
     await page.mouse.down();
+    await separator.evaluate(node => node.addEventListener('pointermove',
+      event => node.releasePointerCapture(event.pointerId), { once: true }));
     await page.mouse.move(x + 44, y + height / 2);
+    await page.mouse.move(x + 100, y + height / 2);
     await page.mouse.up();
-    assert.equal(await separator.getAttribute('aria-valuenow'), '300');
+    await page.mouse.move(x + 46, y + height / 2);
+    assert.equal(await separator.getAttribute('aria-valuenow'), '300', 'hover after capture loss leaves the split in place');
     await check(true);
     assert.equal((await page.locator('[data-route-split-empty]').boundingBox()).x, 300);
     await resizeAndPaint(page, 699);
