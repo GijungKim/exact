@@ -142,7 +142,8 @@ Contract imports operations, result shapes, sets of names such as
 `BarcodeFormat`, the `Map` view from `@exact/maps`, the iOS, Android and web
 `Viewfinder` from `@exact/media`, the iOS, macOS, Android and web `barcode-scanner`
 view from `@exact/barcode-scanner`, the iOS `pencil-interaction` view from
-`@exact/pencil`, the web and Android `shader` surface from `@exact/shader`, the
+`@exact/pencil`, the `shader` surface from `@exact/shader` on the web and Android
+and for still pictures on iOS and macOS, the
 macOS `Browser` view from `@exact/webview`, the `audioLevel` and
 `playbackLevel` streams from `@exact/media`, the `networkChanges` stream from
 `@exact/device`, the `hingeChanges` stream from `@exact/sensors`, the `state`,
@@ -3888,8 +3889,9 @@ split. Before the first `fold`, the test has no hinge.
 
 ### `@exact/shader`
 
-Web and Android. `shader` draws one WGSL fragment shader in a `canvas`. Other targets
-refuse the package by name. It needs no grant. The
+`shader` draws one WGSL fragment shader in a `canvas` on the web and Android.
+Standalone iOS and macOS builds also draw shaders without a `time` uniform.
+Other targets refuse the package by name. It needs no grant. The
 [shader recipe](../contract/reference/docs/recipes/gpu-shader.md) has a complete
 app, the uniforms and what each argument accepts.
 
