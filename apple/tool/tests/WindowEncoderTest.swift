@@ -134,6 +134,12 @@ extension WindowEncoder {
 
   fileprivate var requestedMetal: Bool { session.withLockUnchecked { $0?.converter != nil } }
 
+  fileprivate func waitForMetal(_ device: any MTLDevice) {
+    guard device.supportsFamily(.apple4) else { return }
+    let converter = session.withLockUnchecked { $0!.converter! }
+    while converter.withLock({ $0 == nil }) { usleep(50_000) }
+  }
+
   fileprivate var pool: CVPixelBufferPool? { session.withLockUnchecked { $0?.pool } }
 }
 
@@ -256,6 +262,7 @@ extension WindowEncoder {
       if index == 20 { encoder.disableMetal() }
       source.send(index, to: encoder)
       precondition(encoder.requestedMetal == (index >= 16))
+      if index == 16 { encoder.waitForMetal(source.device) }
       if index < 4 { continue }
       precondition(ready.wait(timeout: .now() + 5) == .success)
       let received = index - 4

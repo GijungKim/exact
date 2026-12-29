@@ -119,6 +119,7 @@ final class WindowEncoder: WindowFrameConsumer {
 
   private final class Session {
     let encoder: VTCompressionSession
+    // Unset until a frame can use Metal, then empty until the pass is ready.
     var converter: OSAllocatedUnfairLock<FullFrameConverter?>?
     lazy var context = CIContext(options: [
       .workingColorSpace: NSNull(), .cacheIntermediates: false,
@@ -182,9 +183,7 @@ final class WindowEncoder: WindowFrameConsumer {
       let height = CGFloat(CVPixelBufferGetHeight(image))
       let texture = frame.texture
       if FullFrameConverter.supports(texture, rect: rect) {
-        if converter == nil {
-          converter = FullFrameConverter.prepare(scaled: texture.width != Int(width))
-        }
+        if converter == nil { converter = FullFrameConverter.prepare() }
         if let ready = converter?.withLock({ $0 }), ready.render(texture, into: image) {
           return image
         }
@@ -220,20 +219,18 @@ private struct FullFrameConverter: Sendable {
   private let queue: any MTLCommandQueue
   private let pipeline: any MTLComputePipelineState
 
-  static func prepare(scaled: Bool) -> OSAllocatedUnfairLock<Self?> {
+  // An app's first shader compile can take longer than many frames, so the capture worker
+  // does not wait for it.
+  static func prepare() -> OSAllocatedUnfairLock<Self?> {
     let result = OSAllocatedUnfairLock<Self?>(initialState: nil)
-    @Sendable func compile() {
+    DispatchQueue.global(qos: .userInitiated).async {
       let converter = MTLCreateSystemDefaultDevice().flatMap(Self.init)
       result.withLock { $0 = converter }
-    }
-    if scaled {
-      DispatchQueue.global(qos: .userInitiated).async(execute: compile)
-    } else {
-      compile()
     }
     return result
   }
 
+  // At other sizes bilinear rounding can differ from Core Image by more than one code value.
   static func supports(_ texture: any MTLTexture, rect: CGRect) -> Bool {
     guard texture.pixelFormat == .bgra8Unorm,
       rect == CGRect(x: 0, y: 0, width: texture.width, height: texture.height)
