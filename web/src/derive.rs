@@ -118,13 +118,14 @@ pub(crate) fn inputs(plan: &Plan, code: Code, scope: &Scope) -> Result<Vec<Strin
     let mut inputs = BTreeSet::new();
     let conditional = instructions(plan.code(code))
         .any(|i| i.is_ok_and(|i| matches!(i.op, Opcode::JumpIfFalse | Opcode::JumpIfNone)));
+    let rows = scope.pending_derives.is_some() && scope.frame_region(0).is_some();
     // Keep instruction adjacency while traversing conditional derives. Pulling
     // one here could evaluate an untaken branch and change its refusal boundary.
     let mut lexical = false;
-    let mut pending = vec![code];
+    let mut pending = vec![(code, 0)];
     let mut seen = BTreeSet::new();
-    while let Some(code) = pending.pop() {
-        if !seen.insert((code.offset, code.len)) {
+    while let Some((code, offset)) = pending.pop() {
+        if !seen.insert((code.offset, code.len, offset)) {
             continue;
         }
         let ops = instructions(plan.code(code))
@@ -136,7 +137,12 @@ pub(crate) fn inputs(plan: &Plan, code: Code, scope: &Scope) -> Result<Vec<Strin
             .any(|i| matches!(i.op, Opcode::Map | Opcode::Filter));
         for (at, i) in ops.iter().enumerate() {
             let id = i.args[0] as u32;
+            let depth = || i.args[0] + u64::from(offset);
             let value = match i.op {
+                Opcode::LoadIndex if rows => scope.index(plan, depth()).ok_or("derive index")?,
+                Opcode::LoadItem | Opcode::LoadBound if rows => {
+                    scope.item(plan, depth()).ok_or("derive item")?
+                }
                 Opcode::LoadItem | Opcode::LoadIndex | Opcode::LoadBound => {
                     lexical = true;
                     continue;
@@ -167,7 +173,15 @@ pub(crate) fn inputs(plan: &Plan, code: Code, scope: &Scope) -> Result<Vec<Strin
                         || lazy_input(plan, id)
                         || scope.component_def.is_some()
                     {
-                        pending.push(body);
+                        // A branch reads a dependency in its declaring scope. An arm
+                        // with no bound value contributes depth but no array entry.
+                        let owner = plan.derives[id as usize].owner;
+                        let offset = if rows && owner.is_some() {
+                            scope.owner_offset(plan, owner)?
+                        } else {
+                            0
+                        };
+                        pending.push((body, offset));
                         continue;
                     }
                     call(plan, id, scope)?
@@ -181,8 +195,7 @@ pub(crate) fn inputs(plan: &Plan, code: Code, scope: &Scope) -> Result<Vec<Strin
             inputs.insert(projected(&ops[at + 1..], value, collection));
         }
     }
-    // A forwarded value is already an input. Only a body that reads a frame
-    // itself, including through a branch we cannot pull, needs the frame too.
+    // A direct reader outside a cached derive needs the whole frame.
     if lexical && !scope.flat {
         inputs.extend(scope.values(plan));
     }
