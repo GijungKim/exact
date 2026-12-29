@@ -162,7 +162,7 @@ pub(crate) fn inputs(plan: &Plan, code: Code, scope: &Scope) -> Result<Vec<Strin
 #[derive(PartialEq)]
 pub(crate) struct BindingInputs {
     pub values: Vec<String>,
-    pub forwarded: bool,
+    pub separate_frame: bool,
 }
 
 pub(crate) fn binding_inputs(
@@ -177,7 +177,6 @@ pub(crate) fn binding_inputs(
     // Keep instruction adjacency while traversing conditional derives. Pulling
     // one here could evaluate an untaken branch and change its refusal boundary.
     let mut lexical = false;
-    let mut forwarded = false;
     let mut pending = vec![(code, 0)];
     let mut seen = BTreeSet::new();
     while let Some((code, offset)) = pending.pop() {
@@ -240,8 +239,6 @@ pub(crate) fn binding_inputs(
                         pending.push((body, offset));
                         continue;
                     }
-                    forwarded |=
-                        plan.derives[id as usize].owner.is_some() && needs_frames(plan, body);
                     call(plan, id, scope)?
                 }
                 op => match request_input(plan, op, id) {
@@ -263,8 +260,7 @@ pub(crate) fn binding_inputs(
     }
     Ok(BindingInputs {
         values: inputs.into_iter().collect(),
-        forwarded: forwarded
-            && !lexical
+        separate_frame: !lexical
             && scope.flat
             && !scope.root_text
             && scope.uses_route_frames(plan)
