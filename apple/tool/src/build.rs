@@ -404,6 +404,7 @@ fn build_at(
         hooks.canvas_capture = commands.canvas_capture;
         hooks.field = commands.field;
         own.config.range_frames = enabled(exact_core_plan::uses_range_frame);
+        own.config.page_scroll = enabled(exact_core_link::plan_uses_page_scroll);
         own.config.scroll_metrics = enabled(exact_core_plan::uses_scroll_metrics);
         own.config.text_language = enabled(exact_core_plan::text_language);
         hooks.canvas_keyboard = canvas_config.is_some_and(|config| config.canvas_keyboard);
