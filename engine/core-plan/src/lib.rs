@@ -789,7 +789,7 @@ pub fn atom_faces(plan: &Plan) -> bool {
 
 /// Whether a text can have room between lines that keep their height.
 pub fn line_room(plan: &Plan) -> bool {
-    plan.bindings.iter().any(|b| gaps_lines(plan, &b))
+    plan.bindings.iter().any(gaps_lines(plan))
 }
 
 /// Whether a text can show Markdown.
