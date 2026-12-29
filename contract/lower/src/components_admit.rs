@@ -825,12 +825,13 @@ pub(crate) fn prepare_with_expanded_tier(
         } else if allow_frames {
             crate::components_frames::framed_candidate(
                 c,
-                ct,
+                (types, ct),
                 &signatures,
                 classes,
                 &style_map,
                 (keyed.contains(c.name.as_str()), strict),
                 &around.tied,
+                &options.declared_views,
             )
         } else if !typed {
             Err("incomplete-or-action-prop-types")

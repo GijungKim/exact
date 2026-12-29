@@ -21,6 +21,8 @@ use std::path::{Path, PathBuf};
 mod bare_actions;
 #[path = "compiled_components/button_looks.rs"]
 mod button_looks;
+#[path = "compiled_components/framed_bodies.rs"]
+mod framed_bodies;
 #[path = "compiled_components/icons.rs"]
 mod icons;
 #[path = "compiled_components/if_roots.rs"]
