@@ -1437,8 +1437,8 @@ pub use state::{
     rows_beside, DeliveredRegion, DELIVERED,
 };
 pub use tabs::{
-    compact_parent, compact_tabs, tab_panels, tab_regions_with, tab_regions_without_windows,
-    TAB_REGIONS,
+    compact_parent, compact_tabs, customizable_tabs, tab_panels, tab_regions_with,
+    tab_regions_without_windows, TAB_REGIONS,
 };
 #[cfg(test)]
 use tests::{admit, boot, DYNAMIC};
