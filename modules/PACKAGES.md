@@ -2,7 +2,7 @@
 
 # Standard packages
 
-Exact includes 30 standard packages, named `@exact/<name>`. Their
+Exact includes 31 standard packages, named `@exact/<name>`. Their
 declarations ship with the toolchain. Check which operations your hosts can run
 before adding a package to
 [`packages` in `app.json`](../contract/reference/APP-JSON.md#packages-and-modules).
@@ -27,9 +27,9 @@ a host that cannot link these providers.
   apps, can read the clipboard's text with
   [`readText`](#exactclipboard) and copy HTML with `writeHtml`. The same iOS,
   macOS and Linux apps can copy addresses with `writeUrl` and report changes
-  with `clipboardKinds`. The same Android and Linux apps can copy a picture
-  with `writeImage`. Android can also mark a copy as sensitive, and iOS
-  can let one expire.
+  with `clipboardKinds`. The same Android and Linux apps, and Windows
+  apps, can copy a picture with `writeImage`. Android can also mark a copy
+  as sensitive, and iOS can let one expire.
 - Standalone iOS and Android apps without collections can read the device's
   position with [`@exact/location`](#exactlocation).
 - Standalone iOS and Android apps without collections can let a person
@@ -85,7 +85,8 @@ draws the [map](#exactmaps). Set `config["@exact/maps"].styleUrl` in
 `app.json` on both hosts. On the web, also install the `maplibre-gl` npm
 package.
 
-On **Windows**, Contract cannot call any standard package.
+On **Windows**, the only standard package operation that Contract can call is
+`writeImage`, which [copies a picture](#copy-a-picture-by-its-address).
 
 For other device features, check the [built-ins](BUILTINS.md) or supply
 an [app-owned module](AUTHORING.md) for each target. The built-ins table
@@ -490,6 +491,11 @@ still shows the shot. Each viewfinder keeps its own shot. These session
 pictures need no file grant. Changing the folders that Vision may read
 requires a new binary.
 
+| Operation | Options | Result |
+|---|---|---|
+| `detectBarcodes` | `image: string`, optional `formats: string[]` | `DetectedBarcodes` |
+| `detectText` | `image: string` | `DetectedText` |
+
 ```contract
 use detectBarcodes, DetectedBarcodes, detectText, DetectedText from "@exact/vision"
 
@@ -813,7 +819,7 @@ To copy a mounted element on iOS or macOS, use the built-in
 [`copyImage("#chart")`](BUILTINS.md#copy-a-picture) with `clipboard.write`.
 The host takes the picture and writes the PNG.
 
-To copy a picture by its address on Android, Linux or the web, use
+To copy a picture by its address on Android, Linux, Windows or the web, use
 [`writeImage`](#copy-a-picture-by-its-address).
 
 All six targets refuse a Contract import of `writePng` with
@@ -882,9 +888,11 @@ link and names it in a warning. It stops if Contract names the picture. A Window
 of pictures used only for copying. A picture shown on the page must also
 meet the display limits. On Windows, leaving the window or copying something
 else while a picture loads cancels the copy.
-`writeImage` has no reply in Contract. From `app.ts`, `await` it to learn
-whether the copy failed. The clipboard then keeps what it had. On Android
-and the web, the error's `code` is one of these:
+
+`writeImage` has no reply in Contract. On Windows, call it only from a
+Contract action. On Android and the web, `await` it in `app.ts` to learn
+whether the copy failed. A failed copy leaves the clipboard unchanged
+and reports one of these values in the error's `code`.
 
 | Code | Reason |
 |---|---|
@@ -2874,7 +2882,13 @@ On iOS and macOS, import `notificationclick` and [`NotificationEvent`](#notifica
 alongside `scheduleLocal`. Write `column notificationclick=receive` on the
 root component's outermost node. The [clicks example](packages/notifications/tests/clicks/app.contract)
 reads all six fields in `action receive(e: NotificationEvent)`.
-A reminder with `tapUrl` opens that destination instead.
+A reminder with `tapUrl` opens that destination instead, and a tap on a push
+does not run the action.
+
+The app must call `scheduleLocal` and have the `notifications.deliver` grant.
+The prebuilt iOS hosts cannot run the action. `exact check` refuses
+`notificationclick` on the web, Android, Linux and Windows. On Android and
+Linux, use `tapUrl` to open a page instead.
 
 #### Hear that a reminder appeared
 
