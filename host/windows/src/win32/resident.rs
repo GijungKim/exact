@@ -19,9 +19,25 @@ impl Kept {
         (turns % 2 == 1, (turns / 2) as u16)
     }
 
-    fn turn(&self) {
+    pub(super) fn turn(&self) {
         self.0.fetch_add(1, Ordering::AcqRel);
     }
+}
+
+/// Read the launcher's request before restoring the saved placement can show the window.
+pub(super) unsafe fn starts_hidden<C: crate::Sources>(app: &super::App<C>) -> bool {
+    use windows_sys::Win32::System::Threading::{
+        GetStartupInfoW, STARTF_USESHOWWINDOW, STARTUPINFOW,
+    };
+    let keeps = app.shell.as_ref().is_some_and(|s| s.keep);
+    #[cfg(feature = "tray")]
+    let keeps = keeps || app.program.tray.is_some();
+    if !keeps {
+        return false;
+    }
+    let mut startup = STARTUPINFOW::default();
+    GetStartupInfoW(&mut startup);
+    startup.dwFlags & STARTF_USESHOWWINDOW != 0 && startup.wShowWindow == SW_HIDE as u16
 }
 
 /// Pass on what the app asked for. The window's thread carries it out.
@@ -72,6 +88,8 @@ pub(super) unsafe fn handle(port: &Port, message: u32, w: usize) -> Option<isize
             }
             if IsIconic(hwnd) != 0 {
                 ShowWindow(hwnd, SW_RESTORE);
+            } else if port.maximize.take() {
+                ShowWindow(hwnd, SW_SHOWMAXIMIZED);
             } else if hidden {
                 ShowWindow(hwnd, SW_SHOW);
             }
