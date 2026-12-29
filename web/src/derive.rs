@@ -456,6 +456,22 @@ pub(crate) fn call(plan: &Plan, mut id: u32, scope: &Scope) -> Result<String, St
     } else {
         owner.values(plan).join(",")
     };
+    // The plan interns bytecode. Two component labels that read only shared
+    // state can use one reader, even when their components have different keys.
+    if d.owner.is_some()
+        && !local
+        && matches!(
+            plan.type_(d.ty).kind,
+            exact_plan::TypeKind::Bool | exact_plan::TypeKind::String
+        )
+    {
+        id = *plan
+            .facts
+            .shared_derives
+            .borrow_mut()
+            .entry((d.body, d.ty, d.unsettled))
+            .or_insert(id);
+    }
     if !functions.borrow().contains_key(&id) {
         if let Some(pending) = &scope.pending_derives {
             pending.borrow_mut().push_back(id);

@@ -649,6 +649,44 @@ for(const [n,name] of [[0,"ratio"],[2,"inverse"]]){{
 }
 
 #[test]
+fn repeated_labels_share_a_reader_only_without_a_row() {
+    let source = r#"routes nav:
+  tab home "/"
+  tab items "/items"
+  notfound
+component App:
+  state active = false
+  action flip:
+    active = !active
+  view:
+    column:
+      button "Switch" press=flip
+      for row in ["A", "B"] key=row:
+        let first = active ? "On" : "Off"
+        let second = active ? "On" : "Off"
+        let third = active ? "On" : "Muted"
+        let left = row
+        let right = row
+        text (first + second + third + left + right)
+"#;
+    let compiled = contract::compile(source).unwrap();
+    for dev in [true, false] {
+        let mut plan = Plan::new(&compiled);
+        plan.facts.development = dev;
+        plan.facts.derive_cache.set(true);
+        let reads = (0..5)
+            .map(|id| {
+                let scope = Scope::at_arm(&plan, plan.derives[id].owner);
+                call(&plan, id as u32, &scope).unwrap()
+            })
+            .collect::<Vec<_>>();
+        assert_ne!(reads[3], reads[4]);
+        assert_ne!(reads[0], reads[2]);
+        assert_eq!(reads[0] == reads[1], !dev, "{reads:?}");
+    }
+}
+
+#[test]
 fn a_nested_row_reads_its_negated_flag_once() {
     let compiled = contract::compile(
         r#"component App:
