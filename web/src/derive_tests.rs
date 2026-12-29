@@ -208,7 +208,7 @@ function read(k){{const items=[k];return {title}+{code};}}
 if(read('a')!=='n1'||read('b')!=='n2')throw Error('initial');
 s0='used';
 if(read('b')!=='u2'||read('a')!=='u1')throw Error('changed');
-if(deriveCache.size!==6)throw Error('expected two codes and one title per component');
+if(deriveCache.size!==3)throw Error('expected two codes and one title without forwarding entries');
 "#,
         runtime(false, false, false),
         prelude(&plan),
@@ -717,6 +717,7 @@ check(1, true);
 check(2, true);
 check(2, false);
 if (reads !== 3) throw Error("source reads " + reads);
+if (deriveCache.size) throw Error("cached a direct flag");
 "#,
         prelude(&plan),
         runtime(false, false, false)
