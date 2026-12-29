@@ -623,14 +623,22 @@ component Workout:
         text "Done"
 ```
 
-- The watch app draws `column`, `row`, `text`, and `button` with one `text`. `if`, `match` and
-  `for` work. It scrolls the whole view.
+- The watch app draws `column`, `row`, `text`, and `button` with one `text`. A plain `list` scrolls
+  with the whole view. Use `if`, `match` and `for` to choose its rows.
 - A `button` shows the platform's button. Choose between its texts with `if`. Set its size,
   `margin` and `padding`, and put other layout on a `column` around it.
-- Set `font-size` on `text`. Lay out boxes with sizes, `padding`, `margin`, `gap`, flex and grid.
-  Colours and other styles follow the system.
-- `exact check ios` refuses anything else at its line and names what to write. For `list`, write
-  a `column` and a `for`. For `progress`, show the value as text.
+- Set `font-size`, `font-weight` and `color` on `text`. Lay out boxes with sizes, `padding`, `margin`,
+  `gap`, flex and grid.
+- Show a system symbol with a literal name and a progress bar with a value. For example, with
+  `step` counting completed sets and `total` counting all sets, write
+
+  ```contract
+  list gap=4:
+    text "Sets" font-weight=700 color="#ff7700"
+    image "symbol:heart.fill" alt="Heart" width=20 height=20
+    progress value=step max=total height=10
+  ```
+
 - Mark a root state `persist` to keep it when the app closes. A value whose JSON text is over
   256 KiB is not saved.
 - watchOS draws a button up to 56 points high, centred in its box. Leave at least 16 points
@@ -682,22 +690,24 @@ exact build ios --sdk simulator
 
 `Watch/<Name>.app` in the iPhone app then has the bundle id `<id>.watchkitapp`, the iPhone app's
 name and versions, and `<id>` as its companion. It runs on watchOS 26 or later on an arm64 watch.
+For a watch icon, include a 1024 by 1024 PNG in `icons` with `"sizes": "1024x1024"`.
+The embedded watch app gets its own catalog compiled from the primary artwork.
+
 Install the iPhone app on a simulator and its `Watch/<Name>.app` on the paired watch simulator with
 `xcrun simctl install`. `exact open ios` runs the iPhone app without the watch app.
 
 From a checkout, `exact dev ios` also starts the watch app if the iPhone simulator is paired with a
 booted watch simulator. Pair them once with `xcrun simctl pair <watch udid> <iPhone udid>`, and
 start the watch with `xcrun simctl boot <watch udid>`. After an edit of the watch app, a save
-builds and starts it again. The prebuilt development host does not exchange `watch.sync` state, so the watch
-app then shows its own initial values.
+builds and starts it again. With `watch.sync`, the checkout builds the phone app with its
+own bundle ID so the two apps can exchange saved state. This takes longer on the first build.
 
 For a watch, run `rustup target add aarch64-apple-watchos` and
 `exact build ios --sdk device --unsigned`. `<id>.watchkitapp` needs a provisioning profile of its
 own. Sign `Watch/<Name>.app` with that profile and `watch-entitlements.plist`, then sign the iPhone
 app with `entitlements.plist`. Both files are beside the iPhone app. For the App Store, build with
 `mobile_worker.py ios-payload` or your own archive, sign it, and import it with
-[`ios-archive`](../../toolchain/guides/store.md#prepare-on-a-mac). The build gives the watch app no
-icon of its own.
+[`ios-archive`](../../toolchain/guides/store.md#prepare-on-a-mac).
 
 ### Tool metadata on iOS
 
