@@ -136,12 +136,14 @@ Write tests (`test`) and top-level properties (`always`, `after` and `never`) in
 ### use
 
 ```text
-use      = "use" ( names | "{" names [ "," ] "}" ) "from" STRING [ "by" "platform" ] NL ;
+use      = "use" ( names | "{" names [ "," ] "}" | "*" "as" NAME ) "from" STRING [ "by" "platform" ] NL ;
 names    = use-name { "," use-name } ;
 use-name = NAME [ "as" NAME ] ;
 ```
 
 `use Card, Row as ListRow from "./parts.contract"` brings in declarations from another file. The specifier is a relative `.contract` path, a built-in `exact:` module (`exact:content`, `exact:motion`) or a package name. A TypeScript or JSON file cannot be imported (`contract-no-imports`): call its exports as a [source](typescript.md), or read a JSON file with [`data`](#data).
+
+`use * as shop from "./shop.contract"` lets this file call the other file's functions, record constructors and package operations as `shop.total(cart)`. Only the names that the file calls are imported. To use a component, a style or a type name, import it by name. The alias must differ from every other name in the file, including its states and parameters and the members of its component in other files (`contract-use-shadows`, `contract-use-duplicate`).
 
 With `by platform` at the end of the line, a build for iOS reads `parts.ios.contract` when it exists beside `parts.contract`. `parts.contract` must exist, and its path must start with `./` or `../`. Both files declare each name in the line, with the same props, callbacks, slots, parameters, results, fields and values (`contract-use-interface`). See [Use another file on one platform](contract.md#use-another-file-on-one-platform) and [Give a platform its own styles](styles.md#give-a-platform-its-own-styles).
 
