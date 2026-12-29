@@ -201,6 +201,7 @@ fn rustflags(plan: &CoreArchivePlan, linked: bool) -> Vec<&'static str> {
             plan.root_settings || plan.uikit.watch_state,
             "exact_root_settings",
         ),
+        (plan.forget, "exact_forget"),
         (plan.uikit.watch_state, "exact_watch_state"),
         (plan.restoration_state, "exact_restoration_state"),
         (plan.uikit.widget_values, "exact_widget_values"),
@@ -378,6 +379,7 @@ pub(super) fn ios_dynamic_recipe(
         (true, "exact_share_html"),
         (true, "exact_share_preview"),
         (true, "exact_show_picker"),
+        (true, "exact_forget"),
         (true, "exact_reveal_results"),
         (true, "exact_restart_session"),
         (true, "exact_motion_results"),
@@ -738,6 +740,7 @@ pub struct CoreArchivePlan {
     pub swipe_toggles: bool,
     pub text_language: bool,
     pub text_size_limit: bool,
+    pub forget: bool,
     pub root_settings: bool,
     pub restoration_state: bool,
     /// A plan that opens a second window or scene and persists root state: its

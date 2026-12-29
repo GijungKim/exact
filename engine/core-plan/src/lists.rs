@@ -1065,7 +1065,7 @@ fn repairs() -> impl Iterator<Item = (&'static str, &'static str)> {
         #[cfg(not(exact_core_product))]
         ("command.restartSession", "This host cannot replace a session. Use the account lifecycle or close and reopen the window"),
         #[cfg(not(exact_core_product))]
-        ("command.forget", "Assign the state its initial value here, which this host keeps. Only the web and Linux can remove a kept value"),
+        ("command.forget", "Assign the state its initial value here, which this host keeps."),
         #[cfg(not(exact_core_product))]
         ("resource.exactMIDI", MIDI),
         #[cfg(not(exact_core_product))]

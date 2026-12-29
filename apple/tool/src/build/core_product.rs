@@ -700,6 +700,7 @@ impl Selected {
             self.config.wall_clock = crate::selection::reads_wall_clock(plan);
             self.config.uikit.page = exact_core_plan::host_facts::reads_window_visibility(plan);
             self.config.uikit.activities = exact_core_plan::uses_activities(plan);
+            self.config.forget = exact_core_plan::calls_command(plan, exact_plan::FORGET);
             self.config.root_settings = plan.root_settings_required();
             self.config.shared_settings =
                 self.config.root_settings && publication::supports_multiple_scenes(plan);
