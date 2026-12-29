@@ -447,17 +447,20 @@ fn android_hybrid_kotlin_compiles_full_and_stub_and_passes_jvm_regressions() {
             .arg(format!("-Xfriend-paths={}", surface_classes.display()))
             .arg(tests.join("surface/Surface.kt"))
             .arg(tests.join("SurfaceTouchTest.kt"))
+            .arg(tests.join("NativeSlotsTest.kt"))
             .arg("-d")
             .arg(&touch_classes),
-        "kotlinc SurfaceTouchTest",
+        "kotlinc SurfaceTouchTest and NativeSlotsTest",
     );
-    run_checked(
-        jdk.command("java")
-            .arg("-cp")
-            .arg(std::env::join_paths(touch_cp).unwrap())
-            .arg("exact.android.SurfaceTouchTest"),
-        "java SurfaceTouchTest",
-    );
+    for test in ["SurfaceTouchTest", "NativeSlotsTest"] {
+        run_checked(
+            jdk.command("java")
+                .arg("-cp")
+                .arg(std::env::join_paths(touch_cp).unwrap())
+                .arg(format!("exact.android.{test}")),
+            test,
+        );
+    }
     run_checked(
         // Compiled code keeps the first `SDK_INT` as a constant, and `SdkLevel` could not change it.
         jdk.command("java")
@@ -920,6 +923,8 @@ object PlainStubParityTest {
         "OpenUrlStubKt.class",
         "PageKeyframesStubKt.class",
         "PointerInputStubKt.class",
+        "NativeSlotsStubKt.class",
+        "SlottedChildStub.class",
         "PressDetailStubKt.class",
         "PressFeedbackStubKt.class",
         "ProgressStubKt.class",
@@ -1045,6 +1050,8 @@ object PlainStubParityTest {
                 "SharedElementsStub",
                 "ExitMotionStub",
                 "NodeViewsStubKt",
+                "\0\x1fexact/android/NativeSlotsStubKt",
+                "\0\x1eexact/android/SlottedChildStub",
                 "SpinbuttonStubKt",
                 "StateWordsStubKt",
                 "android/widget/CompoundButton",
