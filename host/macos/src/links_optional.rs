@@ -157,6 +157,9 @@ typealias ListPlacementRow = (sequence: UInt32, input_epoch: UInt32, kind: UInt3
     swift_sources!(swift; selected.archive_plan.images && selected.symbol_value => [
         include_str!("../../../apple/image-pipeline/SymbolValue.swift")
     ]);
+    swift_sources!(swift; selected.archive_plan.images && selected.symbol_scale => [
+        include_str!("../../../apple/image-pipeline/SymbolScale.swift")
+    ]);
     swift_sources!(swift; selected.archive_plan.images && selected.symbol_replace => [
         include_str!("../swift/SymbolReplace.swift")
     ]);
