@@ -705,6 +705,39 @@ if(!d1('p',item(1,false))||deriveCache.size!=={expected}+1) process.exit(3);
 }
 
 #[test]
+fn changing_a_group_keeps_its_equal_rows() {
+    let compiled = contract::compile(
+        r#"type Group = { cards: number[], stamp: number }
+component App:
+  state stamp = 0
+  derive groups = range(2).map(g => Group(cards=[g, g * stamp], stamp=stamp))
+  action tick:
+    stamp = stamp + 1
+  view:
+    button `${groups.length}` press=tick
+"#,
+    )
+    .unwrap();
+    let plan = Plan::new(&compiled);
+    plan.facts.derive_cache.set(true);
+    let expr = call(&plan, 0, &Scope::default()).unwrap();
+    let prelude = prelude(&plan);
+    let check = |cache| {
+        execute(&format!(
+            r#"{prelude}{cache}
+let s0=0;
+const before={expr};
+s0++;
+const after={expr};
+if(before[0][1]!==0||after[0][1]!==1||before[0][0]!==after[0][0])process.exit(1);
+if(before[1][0][1]!==0||after[1][0][1]!==1)process.exit(2);"#
+        ))
+    };
+    assert!(check(for_page(&plan, false, false, false)));
+    assert!(!check(runtime(false, false, false)));
+}
+
+#[test]
 fn nested_readers_compare_the_fields_they_display() {
     let compiled = contract::compile(
         r#"type Product = { name: string, stock: number }
