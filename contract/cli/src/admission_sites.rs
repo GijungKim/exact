@@ -515,6 +515,25 @@ fn check_node_features(
     map: Option<&SourceMap>,
     errors: &mut Vec<CompileError>,
 ) {
+    if !matches!(target, "ios" | "macos") && exact_core_plan::native_tables::popover_range(plan) {
+        let site = map.and_then(|map| {
+            let actions = (0..plan.actions.len() as u32).map(ActionsId);
+            map.call_sites(plan, actions, |op, id| {
+                op.op == Opcode::Command && op.args[1] == 4 && plan.str(id) == "showPopover"
+            })
+            .into_iter()
+            .next()
+        });
+        let mut error = CompileError::from(contract_lower::LowerError {
+            id: "type-popover-command",
+            span: site.map_or(Span::default(), |(_, span)| span),
+            message: format!(
+                r#"`showPopover` cannot use selectionStart and selectionEnd on {target}. Use `popovertarget="reading"` on a button or, on the web, `showPopover("reading", source="sentence")`."#
+            ),
+        });
+        error.file = site.map(|(file, _)| file.into());
+        errors.push(error);
+    }
     errors.extend(value_refusals(plan, target, map));
     errors.extend(group_drop_refusals(plan, target, map));
     errors.extend(status_place_refusals(plan, target, map));

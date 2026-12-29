@@ -567,6 +567,7 @@ selection_flags! {
         prepare_editor: false,
         select_text: true,
         field_selection: true,
+        popover_range: true from exact_core_plan::native_tables::popover_range(plan),
         textarea_input: true,
         marked_input: true,
         composition_start: true from handles(plan, &[Compositionstart]),
