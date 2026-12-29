@@ -131,19 +131,21 @@ assert.equal(builds, 2);
 #[test]
 fn a_list_keeps_its_state_field_as_the_only_input() {
     let raw = contract::compile(
-        r#"type Catalog = { label: string, products: string[] }
+        r#"type Catalog = { label: string, products: string[], updated: bool }
 component App:
-  state catalog = Catalog(label="Open", products=["Pen"])
+  state catalog = Catalog(label="Open", products=["Pen"], updated=false)
   action close:
-    catalog = Catalog(label="Closed", products=[])
+    catalog = Catalog(label="Closed", products=[], updated=true)
   view:
     column:
       text `Matches ${catalog.products.filter(p => p == "Pen").length}`
-      text catalog.label
+      text (catalog.updated ? "Changed" : "Original")
       button "Close" press=close
       column:
-        for product in catalog.products key=product:
-          text product
+        text catalog.label
+        column:
+          for product in catalog.products key=product:
+            text product
 "#,
     )
     .unwrap();
@@ -151,6 +153,8 @@ component App:
     let deps = |codes| inputs(&plan, codes, &Scope::default()).unwrap();
     let products = plan.regions[0].parent;
     assert_eq!(deps(codes(&plan, products, None).0), ["s0?.[1]"]);
+    let section = plan.node(products.unwrap()).parent;
+    assert_eq!(deps(codes(&plan, section, None).0), ["s0?.[0]", "s0?.[1]"]);
     let view = deps(codes(&plan, None, None).0);
     assert_eq!(view, ["s0"]);
     let members = version_inputs(
