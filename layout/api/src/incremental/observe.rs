@@ -67,6 +67,20 @@ impl Held {
 pub(crate) enum Missed {
     #[default]
     Nothing,
+    /// But for the height of the content, which the parent read from the layout that it placed. An
+    /// edit cannot end at this box. It can end inside, which leaves the height as it is: a box
+    /// that gives its own content's height to it has this mark too, or a question about that.
+    ///
+    /// The record is otherwise complete, which these keep so:
+    /// - `apply_records` alone sets the mark, on a complete record, after all that the pass asked.
+    /// - Where the same run of the parent asks more, `miss` makes it `Asked` or `Standing`. For
+    ///   another run the record starts anew.
+    /// - `ColdContext::observed` leaves the record as it is only where the parent reads nothing
+    ///   that is neither recorded nor this height.
+    ///
+    /// Only the walk of `LayoutJob::isolates` goes through a box with this mark. All else that
+    /// reads `missed` takes it for a gap.
+    Height,
     /// A run asked more than is recorded.
     Asked,
     /// So did a measuring frame: a later run's list is not complete either.
@@ -116,6 +130,14 @@ pub(crate) enum ObservedEntry {
 /// Whether the widths `now`, or other limits, are within `limits`.
 pub(crate) fn within(now: MinMaxSizes, limits: MinMaxSizes) -> bool {
     now.min_content <= limits.min_content && now.max_content >= limits.max_content
+}
+
+impl Missed {
+    /// Whether the record names each question, but for the height that [`Missed::Height`] is about.
+    #[inline(always)]
+    pub(crate) fn nothing_but_height(self) -> bool {
+        matches!(self, Self::Nothing | Self::Height)
+    }
 }
 
 /// How a record holds the answer that the parent read.
@@ -432,6 +454,19 @@ const OWN: u8 = 128;
 const EARLIER: u8 = 16;
 /// A positioned box may have left since the last run.
 const LEFT: u8 = 32;
+/// An edit has left a newer record of the box waiting.
+#[cfg(debug_assertions)]
+const WAITS: u8 = 64;
+
+#[cfg(debug_assertions)]
+impl ObservedNode {
+    pub(crate) fn waits(&self) -> bool {
+        self.flags & WAITS != 0
+    }
+    pub(crate) fn mark_waiting(&mut self, waits: bool) {
+        self.flags = self.flags & !WAITS | if waits { WAITS } else { 0 };
+    }
+}
 
 impl ObservedNode {
     /// Whether the layouts among the answers are not all of the run `run_serial`, so that
@@ -603,6 +638,13 @@ impl ObservedNode {
             _ => Missed::Asked,
         };
     }
+    /// Whether the parent has asked for layouts at different widths.
+    pub(super) fn asked_at_several_widths(&self, arena: &FragmentArena) -> bool {
+        let width = |q: &ObservedEntry| Some(q.space(arena)?.available[0]);
+        let mut widths = self.questions.iter().filter_map(width);
+        self.questions.len() > 1
+            && (widths.next()).is_some_and(|first| widths.any(|other| other != first))
+    }
     /// Whether `run_serial` made `layout`.
     fn made(&self, layout: FragmentId) -> bool {
         self.accepted() == Some(layout) || !self.mixed() && self.layouts().any(|id| id == layout)
@@ -654,10 +696,10 @@ pub(crate) fn parent_summary_eq(style: &BoxStyle, a: &Fragment, b: &Fragment) ->
             && style.overflow[1] == Overflow::Visible)
         || a.break_token.is_some()
         || b.break_token.is_some();
-    // A flex column adds the captions of a table to its flex basis or height. One that changes
-    // in content of the same height moves the rows, or itself.
-    let captions_observable =
-        style.display == Display::Table && !(style.flex_basis.is_auto() && style.size[1].is_auto());
+    // A flex column adds the captions of a table to its flex basis, its height or the height by
+    // its ratio. One that changes in content of the same height moves the rows, or itself.
+    let captions_observable = style.display == Display::Table
+        && !(style.flex_basis.is_auto() && style.size[1].is_auto() && style.aspect_ratio.is_none());
     fn offsets(f: &Fragment) -> impl Iterator<Item = LayoutPoint> + '_ {
         f.children.iter().map(|child| child.offset)
     }
@@ -714,7 +756,7 @@ impl crate::job::JobState {
             assert!(
                 obs.parent() != Some(node)
                     || obs.parent_run != run
-                    || obs.missed != Missed::Nothing
+                    || !obs.missed.nothing_but_height()
                     || obs.layouts().any(|asked| answer(asked) == answer(id)),
                 "{node:?} takes a run that asked {child:?} for another layout"
             );
@@ -762,7 +804,18 @@ impl crate::job::JobState {
 
     /// Whether a boundary held below `node` since its accepted layout was made.
     pub(crate) fn holds_patched(&self, node: NodeKey) -> bool {
-        (self.caches.observation(&node)).is_some_and(|o| o.held.below())
+        // Of a box whose record waits, the older one can answer: at most, the box is asked again.
+        (self.caches.last_observation(&node)).is_some_and(|o| o.held.below())
+    }
+
+    /// The record of `node`, or `None` while a newer one waits: the box is then asked again. A
+    /// reader that can meet such a box comes here.
+    #[inline]
+    pub(crate) fn written(&self, node: NodeKey) -> Option<&ObservedNode> {
+        if self.deferred.waits(node) {
+            return None;
+        }
+        self.caches.observation(&node)
     }
 
     /// `left` counts the children still to visit; a box or a child that changes takes 16.

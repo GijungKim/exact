@@ -9,7 +9,7 @@ import QuartzCore
 
 #if canImport(UIKit)
   // A provider can register its own scene accessory. Keep the system configuration for it.
-  func ownsScene(_ session: UISceneSession) -> Bool { session.role == .windowApplication }
+  @MainActor func ownsScene(_ scene: UISceneSession) -> Bool { scene.role == .windowApplication }
 
   func isNativeViewContainer(_ view: UIView) -> Bool { view is SceneNativeViewContainer }
 
@@ -49,7 +49,29 @@ final class SceneNativeViewContainer: ExactNativeView {
     fatalError("init(coder:) has not been implemented")
   }
 
+  /// Whether the host shows the page or pane that holds this view. An attached view can be in a
+  /// hidden pane, or below a list of search results.
+  private var shown: Bool {
+    guard window != nil else { return false }
+    #if canImport(UIKit)
+      return !sequence(first: self as UIView, next: \.superview).contains(where: \.isHidden)
+        && !(session.map { searchCovers($0, self) || $0.hiddenInScene(nodeId) } ?? false)
+    #else
+      return !isHiddenOrHasHiddenAncestor
+    #endif
+  }
+
+  func updateFrames() { mount.events?.updateFrames() }
+
   #if canImport(UIKit)
+    private weak var session: SessionView?
+    fileprivate var nodeId: UInt32 = 0
+
+    override func didMoveToWindow() {
+      super.didMoveToWindow()
+      updateFrames()
+    }
+
     fileprivate var contentScrollView: UIScrollView? {
       guard let scroll = instance?.contentScrollView, scroll.isDescendant(of: self) else {
         return nil
@@ -85,6 +107,20 @@ final class SceneNativeViewContainer: ExactNativeView {
   #else
     var blocked = false
     override var isFlipped: Bool { true }
+
+    override func viewDidMoveToWindow() {
+      super.viewDidMoveToWindow()
+      updateFrames()
+    }
+    override func viewDidHide() {
+      super.viewDidHide()
+      updateFrames()
+    }
+    override func viewDidUnhide() {
+      super.viewDidUnhide()
+      updateFrames()
+    }
+
     override func hitTest(_ point: NSPoint) -> NSView? {
       guard !blocked, !isHidden else { return nil }
       let local = convert(point, from: superview)
@@ -114,7 +150,9 @@ final class SceneNativeViewContainer: ExactNativeView {
   {
     let generation = sessionView.snapshot?.node(nodeId)?.generation ?? 0
     var deferMount: (() -> Void)?
-    #if os(macOS)
+    #if canImport(UIKit)
+      (session, self.nodeId) = (sessionView, nodeId)
+    #else
       if sessionView.firstFrameTime == nil {
         deferMount = { sessionView.deferNativeView(self, nodeId) }
       } else if !accepted, instance == nil, let parent = superview,
@@ -134,6 +172,7 @@ final class SceneNativeViewContainer: ExactNativeView {
     try mount.configure(
       owner: sessionView, parent: self, node: nodeId, generation: generation, payload: payload,
       accepted: accepted, deferMount: deferMount,
+      shown: { [weak self] in self?.shown == true },
       measure: { [weak self, weak sessionView] size, firstBaseline in
         guard let self, let sessionView else { return }
         self.measure(size, firstBaseline, nodeId, sessionView)
@@ -144,6 +183,11 @@ final class SceneNativeViewContainer: ExactNativeView {
         else { return }
         sessionView.deliverNativeViewEvent(nodeId: nodeId, kind: kind, value: value)
       })
+    #if canImport(UIKit) && NAV_CHROME
+      if instance is ExactNavigationItemObserver {
+        NavigationViews.register(self, on: sessionView)
+      }
+    #endif
   }
 
   // Factories and setProps can measure while a revision is being applied.
@@ -234,8 +278,8 @@ final class SceneNativeViewContainer: ExactNativeView {
     }
   #endif
 
-  func teardown() {
-    mount.teardown()
+  func teardown(keepingDisplay: Bool = false) {
+    mount.teardown(keepingDisplay: keepingDisplay)
     lastMeasurement = (0, 0, nil)
     pendingMeasurement = nil
   }
@@ -324,8 +368,15 @@ extension SessionView {
       (views[id] as? SceneNativeViewContainer)?.clipCorners(from: layer, hasClipRect: hasClipRect)
     }
 
-    func retireNativeViewChild(_ view: UIView) {
-      (view as? SceneNativeViewContainer)?.teardown()
+    fileprivate func hiddenInScene(_ id: UInt32) -> Bool {
+      guard let snapshot else { return false }
+      let covered = coveredArrangementRoots(self)
+      return sequence(first: id, next: { UInt32(exactly: snapshot.parent($0)) })
+        .contains { snapshot.displayNone($0) || covered?.contains($0) == true }
+    }
+
+    func retireNativeViewChild(_ view: UIView, keepingDisplay: Bool) {
+      (view as? SceneNativeViewContainer)?.teardown(keepingDisplay: keepingDisplay)
     }
 
     func resetRecycledNativeViewChild(_ view: UIView) {
@@ -340,6 +391,42 @@ extension SessionView {
 }
 
 #if canImport(UIKit)
+  /// UIKit reports no change when it hides an ancestor or another view covers the page.
+  @MainActor func nativeViewsShown(_ host: SessionView) {
+    for view in host.views.values { (view as? SceneNativeViewContainer)?.updateFrames() }
+  }
+
+  /// A zero-size widget can gain or lose a box without a UIKit layout pass.
+  /// Compare display before applying the scene, then visit the new descendants.
+  @MainActor func nativeDisplayChanges(
+    _ host: SessionView, _ scene: Snapshot, _ change: Revision, _ movedRoots: [UInt32]
+  ) -> [UInt32] {
+    if change.header.whole != 0 { return [] }
+    var roots = change.roles.compactMap { row -> UInt32? in
+      let hidden = row.state & ExactSceneAuthored.displayNone != 0
+      return hidden != scene.displayNone(row.node) ? row.node : nil
+    }
+    for row in change.removals where row.table == SceneTable.authored.rawValue {
+      if let id = UInt32(exactly: row.key), scene.displayNone(id) { roots.append(id) }
+    }
+    return roots + movedRoots
+  }
+
+  /// Moving a subtree between attached parents need not trigger didMoveToWindow.
+  @MainActor func refreshNativeFrames(
+    _ host: SessionView, _ whole: Bool, _ roots: [UInt32], _ moved: [UInt32]
+  ) {
+    if whole { return nativeViewsShown(host) }
+    func update(_ id: UInt32) { (host.views[id] as? SceneNativeViewContainer)?.updateFrames() }
+    for id in moved { update(id) }
+    if !roots.isEmpty, let scene = host.snapshot {
+      for id in scene.subtree(roots) { update(id) }
+    }
+  }
+
+  @inline(__always) private func coveredArrangementRoots(_: some UIView) -> Set<UInt32>? { nil }
+  private func searchCovers(_: some UIView, _: UIView) -> Bool { false }
+
   // A text view scrolls its own text. It can sit beside a page list when
   // a layout-only field wrapper has no UIKit view of its own.
   @MainActor func affectsNativeRootScroll(_ session: SessionView, _ view: UIView) -> Bool {
@@ -347,6 +434,64 @@ extension SessionView {
   }
 
   #if NAV_CHROME
+    @MainActor private enum NavigationViews {
+      static let key = unsafeBitCast(SceneNativeViewContainer.self, to: UnsafeRawPointer.self)
+      static func attached(to host: SessionView) -> NSHashTable<SceneNativeViewContainer>? {
+        objc_getAssociatedObject(host, key) as? NSHashTable<SceneNativeViewContainer>
+      }
+      static func register(_ box: SceneNativeViewContainer, on host: SessionView) {
+        if let views = attached(to: host) {
+          views.add(box)
+        } else {
+          let views = NSHashTable<SceneNativeViewContainer>.weakObjects()
+          views.add(box)
+          objc_setAssociatedObject(host, key, views, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+        }
+      }
+    }
+
+    @MainActor
+    func projectNativeViewItems(
+      _ host: SessionView, _ controller: UIViewController, preparing route: UInt32?
+    ) {
+      guard let scene = host.snapshot else { return }
+      if let route {
+        UIView.performWithoutAnimation {
+          prepareNativeNavigationItems(host, scene, route)
+        }
+      }
+      guard let boxes = NavigationViews.attached(to: host) else { return }
+      for box in boxes.allObjects {
+        let id = box.nodeId
+        guard host.views[id] === box, let observer = box.instance as? ExactNavigationItemObserver,
+          !host.hiddenInScene(id), !isCovered(host, id)
+        else { continue }
+        let entry = sequence(first: id, next: { UInt32(exactly: scene.parent($0)) })
+          .lazy.compactMap { host.entryByNode[$0] }.first
+        guard let entry, host.controllers[entry.visit] === controller else { continue }
+        observer.updateNavigationItem(for: controller)
+      }
+    }
+
+    // UIKit captures the destination bar before ordinary view placement.
+    @MainActor private func prepareNativeNavigationItems(
+      _ host: SessionView, _ scene: Snapshot, _ route: UInt32
+    ) {
+      for id in scene.children(route) where host.views[id] == nil {
+        guard let node = scene.node(id), node.kind == SceneKind.nativeview.rawValue,
+          node.frame.size == .zero, !host.hiddenInScene(id), !isCovered(host, id)
+        else { continue }
+        let payload = stringBytes {
+          exact_snapshot_side_text(scene.raw, SceneTable.nativeviewdata.rawValue, UInt64(id), $0)
+        }
+        let tag = payload.prefix { $0 != "\0" }
+        guard !tag.isEmpty, let (type, declared) = exactAppModule(String(tag)),
+          type.views[declared]?.firstFrame == true
+        else { continue }
+        host.update(id)
+      }
+    }
+
     // WebKit publishes a fitting document before the real page. Selecting it then can
     // collapse the title at the top. Wait on the mounted widget, which can move
     // between route roots, then let the live route choose its scroller again.

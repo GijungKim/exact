@@ -4,6 +4,8 @@
 mod compatibility;
 #[path = "prebuilt.rs"]
 mod prebuilt;
+#[path = "widgets.rs"]
+mod widgets;
 pub const HOST_PACK_ERROR: &str = "macOS host pack: ";
 #[path = "build_plan.rs"]
 mod plan;
@@ -215,7 +217,17 @@ fn write_host_headers(
     template: bool,
 ) -> Result<(), String> {
     let plan = &selected.archive_plan;
-    let (c, swift_scene) = if plan.playback.audio || plan.field_decorations {
+    let (c, swift_scene) = if plan.mac_access_sets {
+        exact_scene::OptionalHeaders::Collections(
+            plan.playback.audio,
+            plan.field_decorations,
+            selected.scene_admission,
+            plan.catalogue.starts_with("rust-vectors"),
+            plan.images,
+            plan.tier2,
+        )
+        .headers()
+    } else if plan.playback.audio || plan.field_decorations {
         exact_scene::OptionalHeaders::Native(
             plan.playback.audio,
             false,
@@ -398,6 +410,7 @@ impl From<crate::MacosAdmissionRefusal> for BuildError {
     fn from(refusal: crate::MacosAdmissionRefusal) -> Self {
         let mut finding = Diagnostic::new(ids::CHECK_FINDING, refusal.message);
         finding.range = refusal.range;
+        finding.actual = refusal.key;
         Self::Source(vec![finding])
     }
 }
@@ -410,16 +423,15 @@ impl From<String> for BuildError {
 
 /// The app's settings with the options that replace them.
 fn configured(app_dir: &Path, options: &MacosBuildOptions) -> Result<MacosAppConfig, BuildError> {
-    let refused = |reason| {
-        let mut finding = Diagnostic::new(ids::CHECK_FINDING, reason);
-        finding.range = fs::read_to_string(app_dir.join("app.json"))
+    let refused = |mut refusal: crate::MacosAdmissionRefusal| {
+        refusal.range = fs::read_to_string(app_dir.join("app.json"))
             .ok()
             .and_then(|text| {
-                crate::workspace::workspace_range("app.json", &text, "host.macos.manifest")
+                crate::workspace::manifest_range("app.json", &text, refusal.key.as_deref()?)
             });
-        BuildError::Source(vec![finding])
+        BuildError::from(refusal)
     };
-    let mut config = MacosAppConfig::load(app_dir).map_err(refused)?;
+    let mut config = MacosAppConfig::load_mapped(app_dir, None).map_err(refused)?;
     if let Some(id) = &options.bundle_id_override {
         config.bundle_id = id.clone();
     }
@@ -430,7 +442,9 @@ fn configured(app_dir: &Path, options: &MacosBuildOptions) -> Result<MacosAppCon
         config.build_number = b.clone();
     }
     config.validate().map_err(BuildError::Admission)?;
-    config.check_containers(app_dir).map_err(refused)?;
+    config
+        .check_containers(app_dir)
+        .map_err(|e| refused(crate::admit::keyed("host.macos.manifest", e)))?;
     Ok(config)
 }
 
@@ -517,12 +531,12 @@ fn build_compiled(
     }
     let packages = &compiled.packages;
     let use_pack = release.host_pack.is_some() || release.export_host_pack;
+    let standalone = !use_pack && origin.is_none();
     let admitted = config.workspace_columns(plan);
-    if let Err(refusal) = admitted.and_then(|_| config.admit_document(plan)) {
+    if let Err(refusal) = admitted.and_then(|_| config.admit_document(plan, standalone)) {
         return Err(presentation(compiled.plan, compiled.map, vec![refusal]));
     }
     let launch_sources = crate::launch::sources(app_dir, &config.launch)?;
-    let standalone = !use_pack && origin.is_none();
     let (manifest, streams) = admit_manifest(
         mapped_manifest(app_dir, Some(&compiled.map))?,
         plan,
@@ -688,10 +702,10 @@ fn build_compiled(
             layers = publish::native_workspace(&root(), &output, &key);
             // Use the archive that the shared host has compiled, and hold it until the app is linked.
             let host = select::dynamic_dev_selection(&config.minimum_os);
-            if let Some((core, ..)) = &mut layers {
+            if let Some(shared) = &mut layers {
                 if dynamic && recipe == prebuilt::recipe_args(&host, None)? {
                     let (_, work, lock) = publish::template_workspace(&root(), &output)?;
-                    (*core, _template) = (work, Some(lock));
+                    (shared.core, _template) = (work, Some(lock));
                 }
             }
         }
@@ -704,11 +718,14 @@ fn build_compiled(
     };
 
     let local_work = work_dir;
-    let work_dir = layers.as_ref().map_or(&local_work, |(_, swift, _)| swift);
+    let (work_dir, cache, core) = match &layers {
+        Some(shared) => (&shared.imports, &shared.cache, &shared.core),
+        None => (&local_work, &local_work, &local_work),
+    };
     if let Some((_, report)) = &mut decision {
         report["native_cache"] = match &layers {
-            Some((core, _, _)) => serde_json::json!({
-                "scope": "shared", "core_slot": core.file_name().and_then(|s| s.to_str()),
+            Some(shared) => serde_json::json!({
+                "scope": "shared", "core_slot": shared.core.file_name().and_then(|s| s.to_str()),
             }),
             None => serde_json::json!({"scope": "local"}),
         };
@@ -739,6 +756,17 @@ fn build_compiled(
     swift_sources.extend(launch_sources);
     swift_sources.extend(delivery_sources);
     let driver = swift_driver(&swift_triple, &sdk);
+    if let Some(files) = &packages.mac_widgets {
+        widgets::embed(
+            files,
+            &contents_dir,
+            &config,
+            &groups,
+            &driver,
+            (work_dir, stage_root),
+            options,
+        )?;
+    }
     let helper = stage_mcp_relay(&config, &driver, &contents_dir, work_dir, options.release)?;
     let binary =
         compiled
@@ -756,7 +784,7 @@ fn build_compiled(
     }
     let ctx = local::Build {
         out: work_dir,
-        cache: work_dir,
+        cache,
         resources: &resources_dir,
         sdk: &sdk,
         sdk_name: "macosx",
@@ -766,7 +794,6 @@ fn build_compiled(
     let cache_help = reuse_host.then_some(help.as_str());
     let mut attach =
         || packages.attach_swift(&ctx, &mut swift_sources, cache_help, options.release);
-    let core = layers.as_ref().map_or(&local_work, |(core, _, _)| core);
     let why = decision
         .as_ref()
         .and_then(|(_, report)| compatibility::first_compile(report, core));
@@ -994,6 +1021,8 @@ pub fn dev_host_cache_key(minimum_os: &str, swift_dir: &Path) -> Result<String, 
         "include/Session.h",
         "transport/Carrier.h",
         "transport/Carrier.swift",
+        "transport/CarrierProtocol.swift",
+        "transport/ReplyProtocol.swift",
         "vectors/swift/VectorRecord.swift",
         "vectors/swift/VectorDashes.swift",
         "vectors/swift/VectorLoops.swift",

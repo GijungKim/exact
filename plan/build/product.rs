@@ -25,6 +25,7 @@ pub struct Selection {
     pub dials: bool,
     /// No archive has it: a prebuilt session serves Apple, which refuses these colours.
     pub surface_colors: bool,
+    pub restoration_state: bool,
 }
 
 impl Selection {
@@ -53,6 +54,7 @@ impl Selection {
             send_keys: links.contains(code_links::SEND_KEYS),
             dials: links.contains(code_links::DIALS),
             surface_colors: links.contains(code_links::SURFACE_COLORS),
+            restoration_state: links.contains(code_links::RESTORATION_STATE),
         }
     }
 }
@@ -109,6 +111,10 @@ pub fn selected(plan: &str) -> Selection {
         println!("cargo:rustc-cfg=exact_dials");
     }
     println!("cargo:rustc-check-cfg=cfg(exact_surface_colors)");
+    println!("cargo:rustc-check-cfg=cfg(exact_restoration_state)");
+    if selection.restoration_state {
+        println!("cargo:rustc-cfg=exact_restoration_state");
+    }
     if selection.surface_colors {
         println!("cargo:rustc-cfg=exact_surface_colors");
     }
@@ -137,6 +143,7 @@ fn readers(plan: &str) -> Selection {
         send_keys: code.send_keys,
         dials: code.dials,
         surface_colors: false,
+        restoration_state: false,
     };
     println!("cargo:rerun-if-env-changed=EXACT_ORIGIN_CODE");
     println!("cargo:rerun-if-env-changed=EXACT_CORE_LINKS");
@@ -181,12 +188,18 @@ fn readers(plan: &str) -> Selection {
             text_language: true,
             text_size_limit: true,
             decoration_ink: true,
+            numerals: true,
             accent_roles: true,
             theme_modes: true,
+            confirm_leave: general,
             dials: general,
         };
         return Selection {
             surface_colors: general,
+            restoration_state: general
+                && (std::env::var_os("CARGO_CFG_EXACT_CORE_PRODUCT").is_none()
+                    || std::env::var_os("CARGO_CFG_EXACT_CORE_DYNAMIC").is_some()
+                    || std::env::var_os("CARGO_CFG_EXACT_RESTORATION_STATE").is_some()),
             ..whole(code, general)
         };
     };
@@ -236,7 +249,7 @@ pub fn fixed_boxes() {
 
 /// The cascade and the admission table must select the same properties.
 #[allow(dead_code)]
-pub fn style_readers() -> [bool; 7] {
+pub fn style_readers() -> [bool; 8] {
     [
         marked("exact_inline_sides", code_links::INLINE_SIDES),
         marked("exact_grid_rows", code_links::GRID_ROWS),
@@ -244,6 +257,7 @@ pub fn style_readers() -> [bool; 7] {
         marked("exact_text_fit", code_links::TEXT_FIT),
         marked("exact_face_options", code_links::FACE_OPTIONS),
         marked("exact_text_limit", code_links::TEXT_SIZE_LIMIT),
+        marked("exact_numerals", code_links::NUMERALS),
         marked("exact_decoration_ink", code_links::DECORATION_INK),
     ]
 }

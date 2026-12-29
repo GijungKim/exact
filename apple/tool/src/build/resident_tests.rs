@@ -230,15 +230,28 @@ fn interactive_canvas_apps_name_the_source_no_host_answers() {
 }
 
 #[test]
-fn a_resident_app_copies_text_only_with_its_grant() {
+fn only_a_live_resident_with_a_grant_can_copy_text() {
     let app = tempfile::tempdir().unwrap();
     let source = "component App:\n  action copy:\n    copyText(\"Diary\")\n  view:\n    button \"Copy\" press=copy\n";
-    fs::write(app.path().join("app.contract"), source).unwrap();
+    let entry = app.path().join("app.contract");
     for (grants, granted) in [("[]", false), ("[\"clipboard.write\"]", true)] {
+        fs::write(&entry, source).unwrap();
         let manifest = format!(
             "{{\"app\":{{\"id\":\"org.example.copy\",\"name\":\"Copy\"}},\"grants\":{grants}}}"
         );
         fs::write(app.path().join("app.json"), manifest).unwrap();
+        let refusal = Resident::preflight("copy", app.path())
+            .unwrap_err()
+            .to_string();
+        let cause = if granted {
+            "exact dev ios"
+        } else {
+            "clipboard.write"
+        };
+        assert!(
+            refusal.contains("copyText") && refusal.contains(cause),
+            "{refusal}"
+        );
         // Linking the whole app would not repair a missing grant, so the launch stops too.
         let launch = Resident::preflight_interactive("copy", app.path()).map(drop);
         for result in [Resident::check("copy", app.path()), launch] {
@@ -247,7 +260,25 @@ fn a_resident_app_copies_text_only_with_its_grant() {
                 Err(error) => assert!(!granted && error.to_string().contains("clipboard.write")),
             }
         }
+        if granted {
+            let data = crate::root().join("apple/tool/tests/canvas/resident/data");
+            crate::tests::link_directory(data, app.path().join("data")).unwrap();
+            let canvas = source.replace(
+                "    button",
+                "    column:\n      canvas surface=rectangle(2, \"red\")\n      button",
+            );
+            fs::write(&entry, canvas).unwrap();
+            let refusal = Resident::preflight_interactive("copy", app.path())
+                .unwrap_err()
+                .to_string();
+            assert!(
+                refusal.contains("Canvas host") && refusal.contains("Remove the Canvas drawer"),
+                "{refusal}"
+            );
+        }
     }
+    fs::write(entry, "component App:\n  view:\n    text \"Diary\"\n").unwrap();
+    Resident::preflight("copy", app.path()).unwrap();
 }
 
 /// The prebuilt hosts keep no secrets, with or without the app's Swift, so a checkout links the
@@ -413,5 +444,36 @@ fn only_the_uikit_resident_admits_reorder_lists() {
             error.contains(&format!("{reason} require a per-app iOS gesture bridge")),
             "{error}"
         );
+    }
+}
+
+#[test]
+fn only_synced_watch_previews_need_the_phone_link() {
+    let app = tempfile::tempdir().unwrap();
+    let dir = app.path();
+    fs::write(
+        dir.join("app.contract"),
+        "component App:\n  state reps = 8 persist\n  view:\n    text `${reps}`\n",
+    )
+    .unwrap();
+    fs::copy(dir.join("app.contract"), dir.join("watch.contract")).unwrap();
+    let mut manifest = serde_json::json!({
+        "app":{"id":"dev.exact.workout","name":"Workout"},
+        "watch":{"source":"watch.contract","component":"App"}
+    });
+    let host = |json: &serde_json::Value| {
+        fs::write(dir.join("app.json"), json.to_string()).unwrap();
+        Resident::preflight_interactive("workout", dir)
+            .unwrap()
+            .host
+    };
+    assert!(matches!(host(&manifest), InteractiveHost::Resident));
+    manifest["watch"]["sync"] = serde_json::json!({"state":["reps"]});
+    if links_whole_apps() {
+        assert!(
+            matches!(host(&manifest), InteractiveHost::Standalone(reason) if reason.contains("watch.sync"))
+        );
+    } else {
+        assert!(matches!(host(&manifest), InteractiveHost::Resident));
     }
 }

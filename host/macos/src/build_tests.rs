@@ -6,6 +6,46 @@ use super::compiler_work_dir;
 use std::{fs, os::unix::fs::symlink};
 
 #[test]
+fn quit_drains_only_providers_with_rust_streams() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = dir.path();
+    let module = app.join("modules/meter");
+    fs::create_dir_all(module.join("rust")).unwrap();
+    fs::write(module.join("rust/lib.rs"), "").unwrap();
+    fs::write(
+        app.join("app.json"),
+        r#"{"app":{"name":"Meter","id":"org.example.meter"},"packages":["local/meter"]}"#,
+    )
+    .unwrap();
+    fs::write(
+        app.join("app.contract"),
+        r#"use read from "local/meter"
+component App:
+  mutation answer as shape string
+  action start:
+    send answer = read(label="a")
+  view:
+    button "Read" press=start
+"#,
+    )
+    .unwrap();
+    for streams in [false, true] {
+        let mut declaration = String::from("module:\n  async read(label: string) -> string\n");
+        if streams {
+            declaration.push_str("  stream newest: number latest-value\n");
+        }
+        fs::write(module.join("module.contract"), declaration).unwrap();
+        let compiled = super::compile_presented_app(app, None, false).unwrap();
+        let mut config = super::MacosAppConfig::defaults_for("Meter");
+        let selected = compiled.select(&mut config, true);
+        assert!(selected.archive_plan.app_modules);
+        let links = super::emit_links(&selected).1;
+        assert_eq!(links.contains("func finishMacStreams() {}"), !streams);
+        assert_eq!(links.contains("ExactMacClosingStreams"), streams);
+    }
+}
+
+#[test]
 fn seeded_output_alias_keeps_one_compiler_path() {
     let temp = tempfile::tempdir().unwrap();
     let real = temp.path().join("original");
@@ -190,8 +230,12 @@ fn seeded_workspace_and_popover_readers_match_the_release_archive() {
         ] {
             assert_eq!(links.contains(symbol), source == modal, "{symbol}");
         }
+        assert_eq!(
+            links.contains("func moveMacPopover("),
+            source == modal || source == panel || source == named
+        );
         let flag = args.iter().any(|arg| arg.contains("exact_popover_anchor"));
-        let linked = links.contains("private func macBox(");
+        let linked = links.contains("private func macNamedBox(");
         assert_eq!((flag, linked), (source == named, source == named));
         let scene = read("Scene.h");
         if let Some((before, guarded)) = scene.split_once("#ifdef EXACT_MAC_TYPE_SELECT") {
@@ -540,7 +584,7 @@ fn account_links_typecheck_with_host_sources() {
     fs::copy(dir.join("app.json"), titled.path().join("app.json")).unwrap();
     let source = fs::read_to_string(dir.join("app.contract")).unwrap().replace(
         "    column gap=8:\n",
-        "    column gap=8 navigationKey=`${top(nav).id}`:\n      header:\n        button \"Sign out\" press=signOut\n        input type=\"search\" value=draft input=typeDraft aria-label=\"Find\"\n      text \"Yours\" user-select=\"text\"\n",
+        "    column gap=8 navigationKey=`${top(nav).id}`:\n      header:\n        button \"Sign out\" press=signOut\n        input type=\"search\" value=draft input=typeDraft aria-label=\"Find\"\n      link href=\"/notes/42\" target=\"_blank\":\n        text \"Open note\"\n      text \"Yours\" user-select=\"text\"\n",
     );
     fs::write(titled.path().join("app.contract"), source).unwrap();
     for (dir, title_bar) in [(dir.as_path(), false), (titled.path(), true)] {
@@ -558,9 +602,34 @@ fn account_links_typecheck_with_host_sources() {
 
 #[cfg(target_os = "macos")]
 fn typecheck_host(config: &super::MacosAppConfig, selected: super::SelectedPlan) {
+    typecheck_sources(config, selected, None);
+}
+
+#[cfg(target_os = "macos")]
+pub(super) fn typecheck_sources(
+    config: &super::MacosAppConfig,
+    selected: super::SelectedPlan,
+    packages: Option<super::local::Packages>,
+) {
     let tmp = tempfile::tempdir().unwrap();
     let work = compiler_work_dir(tmp.path()).unwrap();
     super::write_host_headers(&work, &selected, super::emit_links(&selected), false).unwrap();
+    let mut sources = super::host_sources(&selected, &work, false);
+    if let Some(packages) = packages {
+        let (sdk, triple, _) = super::compile_clock(&work, &config.minimum_os, false).unwrap();
+        let ctx = super::local::Build {
+            out: &work,
+            cache: &work,
+            resources: &work,
+            sdk: &sdk,
+            sdk_name: "macosx",
+            triple: &triple,
+            has_exact_modules: false,
+        };
+        packages
+            .attach_swift(&ctx, &mut sources, None, false)
+            .unwrap();
+    }
     let mut compile = std::process::Command::new("xcrun");
     compile
         .args([
@@ -574,7 +643,7 @@ fn typecheck_host(config: &super::MacosAppConfig, selected: super::SelectedPlan)
         .arg(super::swift_target_triple(&config.minimum_os))
         .args(super::swift_imports(&work))
         .args(super::swift_defines(&selected))
-        .args(super::host_sources(&selected, &work, false));
+        .args(sources);
     let output = compile.output().unwrap();
     assert!(
         output.status.success(),

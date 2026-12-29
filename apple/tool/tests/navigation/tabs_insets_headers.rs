@@ -37,16 +37,25 @@ fn chrome_nominates_lone_native_root_scroll_and_refuses_drop_seed() -> Result<()
     let r = root();
     let chrome_path = r.join("apple/swift/Chrome.swift");
     let chrome_src = fs::read_to_string(&chrome_path).map_err(|e| e.to_string())?;
+    let tmp = tempfile::tempdir().map_err(|e| e.to_string())?;
+    let runtime = tmp.path().join("ExactAppModules.swift");
+    fs::write(
+        &runtime,
+        concat!(
+            include_str!("../../../../modules/apple-runtime/ExactAppModules.swift"),
+            "\nextension ExactModuleContext { func tick() { fireFrames(timestamp: 1) } }\n"
+        ),
+    )?;
     let files = [
-        r.join("modules/apple-runtime/ExactAppModules.swift"),
+        runtime,
         r.join("apple/native-views/NativeProviders.swift"),
         r.join("apple/native-views/NativeMount.swift"),
         r.join("apple/native-views/NativeViewHost.swift"),
         chrome_path.clone(),
         r.join("apple/tool/tests/navigation/NativeRootScrollProbe.swift"),
         r.join("apple/tool/tests/navigation/BarStandIns.swift"),
+        r.join("apple/title/NoBackTitle.swift"),
     ];
-    let tmp = tempfile::tempdir().map_err(|e| e.to_string())?;
     let bin = tmp.path().join("native_root_scroll");
     let refs: Vec<&Path> = files.iter().map(PathBuf::as_path).collect();
     compile_sim_swift(&sdk, &refs, &["NAV_CHROME"], &bin)?;
@@ -127,6 +136,12 @@ fn chrome_nominates_lone_native_root_scroll_and_refuses_drop_seed() -> Result<()
         host_files[3] = tmp.path().join("NativeViewHostSeed.swift");
         let refs: Vec<&Path> = host_files.iter().map(PathBuf::as_path).collect();
         for (name, anchor, replacement, expected) in [
+            (
+                "skip-native-menu",
+                "prepareNativeNavigationItems(host, scene, route)",
+                "",
+                "native menu missed the push",
+            ),
             (
                 "ignore-ordinary-scroll-delta",
                 "view is SceneNativeViewContainer || (view is UIScrollView && !(view is UITextView))",
@@ -240,6 +255,7 @@ fn pre_push_bar_items_back_guard_and_fixed_cover_insets_refuse_seeds() -> Result
         r.join("apple/swift/BackStack.swift"),
         r.join("apple/swift/HistoryPop.swift"),
         r.join("apple/tool/tests/navigation/BarStandIns.swift"),
+        r.join("apple/title/NoBackTitle.swift"),
     ];
     let defines = [
         "NAV_CHROME",
@@ -254,6 +270,12 @@ fn pre_push_bar_items_back_guard_and_fixed_cover_insets_refuse_seeds() -> Result
     compile_sim_swift(&sdk, &refs, &defines, &bin)?;
 
     let seeds = [
+        (
+            "late-module-menu",
+            "notifyNavigationObservers(destination, preparing: entry.node)",
+            "",
+            "the first push must keep Back ahead of the module menu",
+        ),
         (
             "no-first-bar",
             "if starts { prepareFirstBar(self) }",

@@ -147,11 +147,7 @@ pub(super) fn project<const MOTION: bool>(
         .filter(|row| row.kind == 2)
         .filter_map(|row| Some((row.node, row.tint?)))
         .collect::<HashMap<_, _>>();
-    let top = companion.open_modals.last().and_then(|id| {
-        companion.nodes.iter().find_map(|(&node, m)| {
-            (m.id.as_ref() == Some(id) || m.test_id.as_ref() == Some(id)).then_some(node)
-        })
-    });
+    let top = paint::open_dialogs(companion).last();
     let described = std::cell::OnceCell::new();
     let describe = |node: u32, ids: &str| {
         let named = described.get_or_init(|| {
@@ -502,7 +498,7 @@ pub(super) fn project<const MOTION: bool>(
                         inline::spoken(scene, &text, &parts.spaces)
                     };
                 }
-                if !parts.is_empty() || !parts.line_inks.is_empty() {
+                if !parts.is_empty() || !parts.line_inks.is_empty() || !parts.links.is_empty() {
                     for part in &mut parts.spaces {
                         if part.space.height > 0. {
                             part.graphic = drawings.remove(&part.node);
@@ -718,8 +714,14 @@ pub(super) fn project<const MOTION: bool>(
                 rect.h += amount;
             }
         }
-        // The text of a button cannot be selected, so a press on it reaches the button.
-        meta.pointer_ignored |= in_button && kind == Kind::Text;
+        // The text of a button cannot be selected and has no links, so a press on it reaches the
+        // button.
+        if in_button && kind == Kind::Text {
+            meta.pointer_ignored = true;
+            if let Some(inner) = &mut inner {
+                inner.parts.links.clear();
+            }
+        }
         if let Some(origin) = offset {
             rect.x -= origin.x;
             rect.y -= origin.y;

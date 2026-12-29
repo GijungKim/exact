@@ -5,6 +5,10 @@ import enum ExactModules.ModuleCallError
 
 extension ExactSDKHost: ModuleServiceLifetime {}
 
+extension _ExactUnsafeInteger {
+  fileprivate var reply: Data { Data("unsafeInteger\0\(message)".utf8) }
+}
+
 @MainActor func activateNativeModules(_ view: SessionView) {
   view.pumpAppModules(activated: true)
 }
@@ -26,7 +30,14 @@ extension SessionView {
           #if os(macOS)
             let foreground = view.window != nil
           #else
-            let foreground = view.window != nil || (gesture && view.views[node]?.window != nil)
+            var window = view.window
+            if gesture && window == nil {
+              window = view.views[node]?.window
+              #if NAVIGATION
+                window = window ?? view.modals.presentedWindow
+              #endif
+            }
+            let foreground = window?.windowScene?.activationState == .foregroundActive
           #endif
           let context = CallContext(
             sessionId: sessionID, generation: generation, owner: owner, requestId: ticket,
@@ -107,12 +118,14 @@ extension SessionView {
         // Only the adapter can supply a public message. Provider errors carry a category at most.
         switch error {
         case let refusal as _ExactUnsafeInteger:
-          result = Data("unsafeInteger\0\(refusal.message)".utf8)
+          result = refusal.reply
         case ModuleCallError.busy: result = Data("busy".utf8)
         case ModuleCallError.invalidArgument: result = Data("invalidArgument".utf8)
         case ModuleCallError.permissionDenied: result = Data("PermissionDenied".utf8)
         case ModuleCallError.cancelled: result = Data("Cancelled".utf8)
-        case ModuleCallError.custom(let code, _) where !code.utf8.contains(0):
+        // Photos and media also use custom PermissionDenied and Cancelled codes.
+        case ModuleCallError.custom(let code, _)
+        where !code.utf8.contains(0) && code != "busy" && code != "invalidArgument":
           result = Data(code.utf8)
         default: result = Data()
         }
@@ -137,7 +150,7 @@ extension SessionView {
 }
 
 @MainActor
-func completeModuleCommands(_ view: SessionView, _ accepted: Bool) {
+func completeModuleCommands(_ view: SessionView, _ accepted: Bool, through: UInt64 = .max) {
   guard let host = AppModuleHost.attached(to: view) else { return }
   host.applied(accepted)
   guard let session = view.session else { return }
@@ -155,11 +168,26 @@ func completeModuleCommands(_ view: SessionView, _ accepted: Bool) {
   host.commands.removeAll()
   for (ticket, apply) in commands {
     guard exact_app_modules_live(session, ticket) else { continue }
-    let success = accepted && apply()
-    let unit: StaticString = "null"
-    if exact_app_modules_reply(session, ticket, success, unit.utf8Start, unit.utf8CodeUnitCount) {
-      changed = true
+    if ticket > through {
+      host.commands.append((ticket, apply))
+      continue
     }
+    let success: Bool
+    let body: Data
+    do {
+      let answer = accepted ? try apply() : nil
+      success = answer != nil
+      body = answer ?? Data("targetGone\0".utf8)
+    } catch {
+      success = false
+      body = (error as? _ExactUnsafeInteger)?.reply ?? Data()
+    }
+    guard view.session == session, AppModuleHost.attached(to: view) === host else { return }
+    let delivered = body.withUnsafeBytes { bytes in
+      exact_app_modules_reply(
+        session, ticket, success, bytes.bindMemory(to: UInt8.self).baseAddress, bytes.count)
+    }
+    if delivered { changed = true }
   }
   if changed {
     DispatchQueue.main.async { [weak view] in view?.take() }

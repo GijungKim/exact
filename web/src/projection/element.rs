@@ -546,6 +546,7 @@ pub(super) fn open(
                     }
                 }
                 PropId::NavigationKey => {}
+                PropId::NavigationDetent if !split::owns_stops(plan, site.0 as usize) => {}
                 PropId::NavigationSplit
                     if *split
                         && split::width(plan, site.0 as usize).is_some()
@@ -666,7 +667,10 @@ pub(super) fn open(
                     if tag == "img" && id == PropId::ImageSource {
                         img_src_at = Some(attrs.len());
                     }
-                    if matches!(id, PropId::ImageSource | PropId::Poster) {
+                    if matches!(
+                        id,
+                        PropId::ImageSource | PropId::Poster | PropId::ImagePlaceholder
+                    ) {
                         if let Some(path) =
                             crate::assets::image_paths::request(plan, value.as_str())
                         {

@@ -147,6 +147,29 @@ The page keeps its last value if you send bad JSON or exceed 16 MiB in UTF-8. If
 
 Use this on live standalone pages with no canvas, declared worlds or account sign-in. To read a game’s state, [name its surface](AUTHORING.md#package-a-game-and-its-contract-hud).
 
+## Find the width of a visible pane
+
+To let the browser measure visits, set `web_routes.report_visible_visits` to `true` in `app.json`. Read the record in your routed app.
+
+The page must have a pane for a visit. Use a named page in an `outlet`, or an element with `navigationKey` in a root that has a `navigationKey` too. A URL router that only switches the text in its view gives the browser no pane to measure.
+
+```contract
+type Pane = { id: string, interactive: bool, width: number }
+type Visible = { entries: Pane[] }
+component PaneSizes:
+  resource panes = exactSurface("exact.navigation") as shape Visible
+  view:
+    text panes.entries.map(pane => `Visit ${pane.id} is ${pane.width} px wide`).join(", ")
+```
+
+Leave the setting off if your host already supplies `exact.navigation`. When it is on, calls to `surfaceRecord` cannot replace or clear the browser’s measurement. Your host can still supply other records.
+
+Entries are in stack order. The width is the pane’s full width in CSS pixels. When a sheet opens, the pane behind it can still be visible and report its width while `interactive` is false. A `fullscreen` presentation starts a layer. Earlier visits are left out of the record until that layer closes, even if its background is transparent.
+
+The first measurement arrives after layout. Match its ID to the visit you want to measure. An entry marked `interactive` can still contain a disabled button.
+
+In the [Home and Detail example](tests/support/route-allocations.contract), opening Detail in a phone-sized window leaves only Detail in the list. Widen the window to see both visits. The same [host requirements](#show-selected-words) apply.
+
 ## Declare editor shortcuts
 
 Use `keycapture` on the page’s outermost element for a shortcut such as `/` that should work before a control has focus. The handler also receives keys from focused descendants outside modal dialogs. Put shortcuts for a modal on the dialog or its children. A key that closes the dialog cannot also trigger a page shortcut or dismiss the sheet beneath it. Check the keyboard event’s `isComposing` flag before acting on Enter so a person can confirm an input method candidate without submitting the form.
@@ -155,7 +178,7 @@ For a standalone page, add `"web_shortcuts": {}` to the manifest and give a butt
 
 Plain Escape dismisses an open automatic or hint popover first. Once those popovers are closed, Escape can activate a shortcut. A manual popover leaves the Escape shortcut available. A shortcut such as `Shift+Escape` still works with any popover open.
 
-To allow a chord while editing text or on repeated keydown, list its exact authored spelling in the manifest, for example `"web_shortcuts": {"in_editors":["Mod+K"],"repeat":["ArrowRight"]}`. Composition and keys already claimed by another handler pass through.
+While a text field has the focus, it keeps the keys that type or edit. These are every key without Command or Control, and with either of them A, C, V, X, Y, Z, the arrows, Home, End, Page Up, Page Down, Backspace, Delete and Insert. Any other chord, such as `Mod+Enter`, reaches its button. To take one of the field's keys, or to act on repeated keydown, list the chord's exact authored spelling in the manifest, for example `"web_shortcuts": {"in_editors":["Alt+K"],"repeat":["ArrowRight"]}`. Composition and keys already claimed by another handler pass through.
 
 To keep a mounted action available while its toolbar is collapsed, list the button’s Contract `id` in `web_shortcuts.when_hidden`, for example `["next-frame","previous-frame"]`. Visible matches take priority. The same modal, disabled, repeat and editing rules apply.
 

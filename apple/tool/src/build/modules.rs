@@ -68,18 +68,20 @@ pub mod actor;
 
 mod drag_files;
 pub use drag_files::emit_drag_files;
-pub use exact_apple_stamp::drag_files::{drag_reads, stage_drag_reads};
+pub use exact_apple_stamp::drag_files::{drag_reads, stage_file_reads};
 mod http_links;
 pub use http_links::{
     app_download, app_http, app_upload, http_reader_link, APP_DOWNLOAD_HEADER, APP_DOWNLOAD_STUB,
     APP_HTTP_HEADER, APP_HTTP_STUB, APP_UPLOAD_HEADER, APP_UPLOAD_STUB,
 };
 
-mod activities;
+pub(crate) mod activities;
 pub mod measured;
 mod page;
 mod products;
 pub mod range_frames;
+pub mod scroll_clip;
+pub mod scroll_zoom;
 pub mod text_language;
 mod text_size_limit;
 pub(crate) use products::build_preparing;
@@ -115,7 +117,7 @@ pub use scene_headers::scene_headers;
 pub(crate) use swift_flags::swift_args;
 use swift_flags::*;
 pub(crate) use swift_hooks::bridge_events;
-pub use swift_hooks::window_hooks::{emit_fold_hooks, SCROLL_EDGE_HOOKS};
+pub use swift_hooks::window_hooks::{emit_activity_hooks, emit_fold_hooks, SCROLL_EDGE_HOOKS};
 pub use swift_hooks::{
     emit_image_loader_hooks, emit_row_raster_list_links, emit_slider_limits, frame_layer_hook,
     length_override, scene_catalogue, standalone_search_hooks, text_input_hints,

@@ -725,7 +725,7 @@ impl LayoutJob {
             };
             let input = IntrinsicInput {
                 env,
-                ..Default::default()
+                ..IntrinsicInput::new(HeightKnown::First)
             };
             let solver = self.tree.style(at).display.child_solver();
             if self.widths_alone(at, solver, input, true) == Some(was) {
@@ -992,7 +992,7 @@ impl LayoutJob {
                         self.state.arena.with(id, |f| f.key.1) == self.tree.epoch(parent)
                     })))
             || above.run_serial != obs.parent_run
-            || isolating && (obs.missed != Missed::Nothing || above.mixed())
+            || isolating && (!obs.missed.nothing_but_height() || above.mixed())
         {
             return Err(false);
         }

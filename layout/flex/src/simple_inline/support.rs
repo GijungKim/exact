@@ -294,6 +294,8 @@ pub(super) struct SimpleLine {
     pub(super) unmeasured: bool,
     /// Whether a height that the line gets later can give an image another width.
     pub(super) reads_height: bool,
+    /// Whether the height of the growing item's content was read from the layout that it keeps.
+    pub(super) settled: bool,
     pub(super) auto_main_margins: usize,
     pub(super) cross: U,
     /// Where the items that share a baseline have it.
@@ -411,7 +413,7 @@ pub(super) fn reveal_held_bases(
             percent_basis: m.item_basis,
             ignore_inline_bounds: true,
             max_content_only: true,
-            ..Default::default()
+            ..IntrinsicInput::new(HeightKnown::First)
         };
         let child = ctx.cold_child(it.node);
         let sizes = cold.try_widths(info.style.display, input, U::MAX, &child, 0, budget)?;
@@ -700,6 +702,9 @@ pub(super) struct ContainerMetrics {
     /// Whether the width of a box in it can depend on a height.
     pub(super) reads_height: bool,
     pub(super) has_image: bool,
+    /// Whether a line of a wrapping column, itself or one inside it, can break and widen the column
+    /// once the height found is definite.
+    pub(super) lines_break: bool,
 }
 
 impl ContainerMetrics {

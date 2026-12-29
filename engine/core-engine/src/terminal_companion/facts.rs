@@ -281,9 +281,13 @@ pub struct TerminalNodeMeta {
     pub has_hover: bool,
     #[cfg(feature = "pointer-events")]
     pub pointer: PointerHandlers,
+    #[cfg(feature = "contact-input")]
+    pub hears_selection: bool,
     pub sticky: bool,
     pub has_key: bool,
     pub has_submit: bool,
+    #[cfg(feature = "contact-input")]
+    pub has_select: bool,
     /// The authored `tabindex`.
     pub tab_index: Option<i64>,
     pub retain_focus: bool,
@@ -420,11 +424,93 @@ impl MarkdownText {
     pub fn pieces(&self) -> Vec<exact_markdown::Piece> {
         carried::markdown_pieces(&self.source, self.transform)
     }
+
+    /// The runs in a text of this face, as [`measure_points`](crate::viewport) measures them.
+    pub fn runs(&self, face: ParagraphFacts) -> impl Iterator<Item = MarkdownRun> + '_ {
+        let mut end = None;
+        self.pieces().into_iter().map(move |piece| {
+            // Only the marks of a style stand between two runs of one link.
+            let marks = |(from, to): (u32, u32)| {
+                let source = self.source.encode_utf16().take(to as usize);
+                let mut between = source.skip(from as usize);
+                between.all(|c| c != u16::from(b']') && c != u16::from(b'<'))
+            };
+            let start = piece.source.filter(|_| !piece.href.is_empty());
+            let continues = end.zip(start.map(|range| range.start)).is_some_and(marks);
+            end = piece.source.map(|range| range.end);
+            let (size, weight, family, slant) =
+                carried::piece_face(&piece, (face.size, face.weight, face.family, 0));
+            MarkdownRun {
+                face: ParagraphFacts {
+                    size,
+                    weight,
+                    family,
+                    ..face
+                },
+                italic: slant != 0,
+                strike: piece.strike,
+                link: Some(piece.href).filter(|href| carried::web_link(href)),
+                continues,
+                text: piece.text,
+            }
+        })
+    }
+}
+
+/// A run of a Markdown text for a host with platform fonts.
+#[cfg(feature = "markdown-pieces")]
+pub struct MarkdownRun {
+    pub text: String,
+    pub face: ParagraphFacts,
+    pub italic: bool,
+    pub strike: bool,
+    /// The HTTP or HTTPS address that the run opens.
+    pub link: Option<String>,
+    /// Whether no link ends or starts between the run before it and this one.
+    pub continues: bool,
+}
+
+/// Only Windows paints native button captions from the companion (LLP 1258.003).
+#[cfg(any(windows, test))]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct CaptionFacts {
+    pub column: bool,
+    pub alignment: Option<u32>,
+    pub wrap: Option<bool>,
+    pub clamp: Option<bool>,
+}
+
+#[cfg(any(windows, test))]
+impl CaptionFacts {
+    pub(super) fn read(
+        kind: exact_scene::Kind,
+        style: &exact_core::style_ir::ComputedStyle,
+    ) -> Self {
+        use exact_core::style_ir::{FlexDirection, StylePropId as P};
+        use exact_scene::Kind;
+        if !matches!(kind, Kind::Button | Kind::Text) {
+            return Self::default();
+        }
+        Self {
+            column: kind == Kind::Button && style.flex_direction == FlexDirection::Column,
+            alignment: style
+                .written(P::TEXT_ALIGN)
+                .then(|| style.text.alignment(style.direction)),
+            wrap: style
+                .written(P::WHITE_SPACE)
+                .then(|| !matches!(style.white_space(), 1 | 2)),
+            clamp: style
+                .written(P::LINE_CLAMP)
+                .then(|| style.typography().clamp == 1),
+        }
+    }
 }
 
 /// Companion snapshot locked to a specific `exact_scene::Revision` sequence number.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct TerminalCompanion {
+    #[cfg(any(windows, test))]
+    pub(super) captions: Option<Box<BTreeMap<u32, CaptionFacts>>>,
     pub revision: u64,
     pub open_modals: Vec<String>,
     /// Repeated sites can share equal facts while keeping distinct input targets.
@@ -441,10 +527,23 @@ pub struct TerminalCompanion {
     #[cfg(feature = "markdown-pieces")]
     pub markdown: BTreeMap<u32, MarkdownText>,
     pub insets: BTreeMap<u32, [f32; 4]>,
-    pub scopes: BTreeMap<u32, exact_core_plan::paint::ColourScope>,
+    pub scopes: Option<Box<BTreeMap<u32, exact_core_plan::paint::ColourScope>>>,
 }
 
 impl TerminalCompanion {
+    pub fn colour_scope(&self, id: u32) -> Option<exact_core_plan::paint::ColourScope> {
+        self.scopes.as_ref()?.get(&id).copied()
+    }
+
+    #[cfg(any(windows, test))]
+    pub fn caption(&self, id: u32) -> CaptionFacts {
+        self.captions
+            .as_ref()
+            .and_then(|map| map.get(&id))
+            .copied()
+            .unwrap_or_default()
+    }
+
     pub fn node(&self, id: u32) -> Option<&TerminalNodeMeta> {
         self.nodes.get(&id).map(Arc::as_ref)
     }

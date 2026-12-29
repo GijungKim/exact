@@ -333,6 +333,8 @@ pub struct Gpu<D: Screen = DefaultScreen> {
     /// Ordinary play leaves it absent.
     presents: Option<Vec<(u64, Presentation)>>,
     pass_times: Option<TimingBatch>,
+    /// The last frame submitted, until its storage is taken back.
+    spent: Option<Frame>,
     #[doc(hidden)]
     pub seed: Option<Seed>,
 }
@@ -385,6 +387,7 @@ impl<D: Screen> Gpu<D> {
             configured,
             presents: None,
             pass_times: None,
+            spent: None,
             seed,
         }
     }
@@ -499,6 +502,10 @@ struct TimingBatch {
 }
 
 impl<D: Screen> Display for Gpu<D> {
+    fn capabilities(&self) -> Capabilities {
+        self.device.capabilities()
+    }
+
     fn target_format(&self) -> exact_gpu_device::Format {
         self.device.target_format()
     }
@@ -541,6 +548,7 @@ impl<D: Screen> Display for Gpu<D> {
             times.pool = self.device.timestamp_pool();
         }
         self.device.submit_for(id, &frame, session);
+        self.spent = Some(frame);
         // The target's pixels, and the window's texture in its format.
         let (reads, mut got, mut committed) = (texture.is_some(), [None, None], false);
         let shown = |d: &D| d.presented() == Some((id, Presented::Shown));
@@ -620,6 +628,10 @@ impl<D: Screen> Display for Gpu<D> {
             }
             _ => Shown::Done(pixels),
         })
+    }
+
+    fn spent(&mut self) -> Option<Frame> {
+        self.spent.take()
     }
 
     /// Whether a frame may be presented: not while a surface asked for is being

@@ -749,6 +749,17 @@ fn grouped_count(b: &BindingsRow) -> bool {
     b.written && b.is_prop(PropId::GroupedRowSeparator)
 }
 
+fn section_button(plan: &Plan, id: NodesId) -> bool {
+    enclosing(plan, id).is_some_and(|header| crate::Site::section_header(plan, header))
+}
+
+pub fn has_section_disclosures(plan: &Plan) -> bool {
+    plan.nodes.iter().enumerate().any(|(i, node)| {
+        node_bindings(plan, &node).any(|b| b.is_prop(PropId::AccessibilityExpanded))
+            && section_button(plan, NodesId(i as u32))
+    })
+}
+
 pub fn has_grouped_counts(plan: &Plan) -> bool {
     plan.bindings.iter().any(|b| grouped_count(&b))
 }
@@ -804,6 +815,9 @@ fn readable(plan: &Plan, b: &BindingsRow) -> bool {
         && b.is_style(StyleId::PaddingRight)
         && b.direct_text(plan) == Some(exact_schema::metrics::READABLE_ROW_INSET)
 }
+
+/// Marks a section button whose disclosure follows the row direction.
+pub const SECTION_DISCLOSURE: u32 = 1 << 12;
 
 /// Marks the title that the separator under its grouped row starts at.
 pub const GROUPED_TITLE: u32 = 1 << 31;
@@ -889,7 +903,14 @@ pub fn resolve_for(plan: &Plan, parse: Option<StyleLink>, host: AdmissionHost) -
                     }
                 }
             }
-            if let Some(edges) = swipe_group(plan, &b) {
+            if matches!(
+                host,
+                AdmissionHost::UIKit | AdmissionHost::AppKit | AdmissionHost::Portable
+            ) && b.is_prop(PropId::AccessibilityExpanded)
+                && section_button(plan, NodesId(i as u32))
+            {
+                row.grouped_edges |= SECTION_DISCLOSURE;
+            } else if let Some(edges) = swipe_group(plan, &b) {
                 row.grouped_edges |= edges;
             } else if matches!(
                 host,
@@ -961,15 +982,6 @@ pub fn resolve_for(plan: &Plan, parse: Option<StyleLink>, host: AdmissionHost) -
                 .iter()
                 .any(|id| plan.handler(id).event == event)
         };
-        // UIKit reports where a revision leaves such a row. An authored group already has bit 256,
-        // where this bit is part of its policy.
-        if crate::SWIPE_TOGGLES
-            && host == AdmissionHost::UIKit
-            && hears(EventKind::Toggle)
-            && node_bindings(plan, &node).any(|b| generated_delete(plan, &b))
-        {
-            row.grouped_edges |= 512;
-        }
         if hears(EventKind::Pan) {
             row.touch |= 4;
             if hears(EventKind::Panrelease) {
@@ -1074,10 +1086,18 @@ fn gesture_owner<const PRESENCE: bool>(plan: &Plan, node: &NodesRow) -> Option<D
 const GESTURE: &str = "exact-gesture";
 const MARKDOWN_LINKS: &str = "markdown-links";
 
+const FRAME_SIZING: &str = "exact-frame-sizing";
+
 /// Whether an `iframe` takes the height of its document, with `frame-sizing="content-height"`.
 pub fn fits_document(plan: &Plan, node: &NodesRow) -> bool {
-    let sizing = dataset_key::<false>(plan, node, "exact-frame-sizing", Some("content-height"));
+    let sizing = dataset_key::<false>(plan, node, FRAME_SIZING, Some("content-height"));
     sizing == Some(DatasetKey::Present)
+}
+
+/// Whether [`fits_document`] holds and the dataset says nothing else.
+#[cfg(not(exact_core_no_std))]
+pub fn only_fits_document(plan: &Plan, node: &NodesRow) -> bool {
+    fits_document(plan, node) && crate::page_motion::only_keys(plan, node, [FRAME_SIZING])
 }
 
 /// A data value may spell the reserved key. Only fall back to the string pool
@@ -1091,14 +1111,13 @@ pub fn field_graphemes(plan: &Plan, node: &NodesRow) -> bool {
 }
 
 pub fn uses_paragraph_links(plan: &Plan, host: AdmissionHost) -> bool {
-    plan.nodes.iter().enumerate().any(|(i, node)| {
-        crate::selectable_text::<{ u32::MAX }>(plan, NodesId(i as u32), host)
-            && node_bindings(plan, &node).any(|b| {
-                b.is_prop(PropId::Markup)
-                    && crate::native_tables::literal_string(plan, b.expr) != Some("none")
-            })
-            && dataset_key::<false>(plan, &node, MARKDOWN_LINKS, Some("true"))
-                != Some(DatasetKey::Absent)
+    crate::paragraph_readers::<{ u32::MAX }>(plan, host).any(|id| {
+        let node = plan.node(id);
+        node_bindings(plan, &node).any(|b| {
+            b.is_prop(PropId::Markup)
+                && crate::native_tables::literal_string(plan, b.expr) != Some("none")
+        }) && dataset_key::<false>(plan, &node, MARKDOWN_LINKS, Some("true"))
+            != Some(DatasetKey::Absent)
     })
 }
 
@@ -1143,7 +1162,7 @@ fn dataset_key<const PRESENCE: bool>(
     dataset_expression::<PRESENCE>(plan, node.arm, dataset.expr, key, expected)
 }
 
-/// Native values of `data-pane-layout`. An axis limits which folds divide an overlay.
+/// Fixed values of `data-pane-layout`. An axis limits which folds divide an overlay.
 /// In other poses the first pane overlaps the second. A fitted split asks for the
 /// second pane's content height when stacked and leaves the axis to UIKit.
 pub const PANE_LAYOUTS: [&str; 9] = [
@@ -1158,9 +1177,47 @@ pub const PANE_LAYOUTS: [&str; 9] = [
     "overlay vertical",
 ];
 
+/// Both iOS diagnostics and live datasets admit the same pane layouts.
+pub fn native_pane_layout(layout: &str) -> bool {
+    if PANE_LAYOUTS.contains(&layout) {
+        return true;
+    }
+    if let Some(edges) = layout.strip_prefix("overlay ") {
+        let mut words = edges.split_ascii_whitespace();
+        let mut edge = || {
+            matches!(
+                words.next(),
+                Some("top" | "bottom" | "leading" | "trailing")
+            )
+        };
+        return edge() && edge() && words.next().is_none();
+    }
+    fn ordered(range: &str) -> bool {
+        let mut words = range.split_ascii_whitespace();
+        let mut last = 0.;
+        for _ in 0..3 {
+            let Some(value) = words
+                .next()
+                .and_then(|word| word.strip_suffix('%')?.parse::<f64>().ok())
+            else {
+                return false;
+            };
+            if !(last..=100.).contains(&value) {
+                return false;
+            }
+            last = value;
+        }
+        words.next().is_none()
+    }
+    layout
+        .strip_prefix("automatic ")
+        .and_then(|ranges| ranges.split_once('/'))
+        .is_some_and(|(width, height)| ordered(width) && ordered(height))
+}
+
 pub fn uses_native_panes(dataset: &str) -> bool {
     let layout = exact_core_eval::native_props::string_property(dataset, "pane-layout");
-    layout.is_none_or(|word| PANE_LAYOUTS.contains(&word.as_str()))
+    layout.as_deref().is_none_or(native_pane_layout)
 }
 
 pub fn fits_secondary_pane(dataset: &str) -> bool {

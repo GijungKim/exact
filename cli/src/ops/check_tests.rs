@@ -24,6 +24,38 @@ fn seeked_names_the_unsupported_target_and_its_repair() {
 }
 
 #[test]
+fn a_check_without_a_host_names_the_hosts_that_it_left_out() {
+    let app = tempfile::tempdir().unwrap();
+    let write = |file: &str, text: &str| std::fs::write(app.path().join(file), text).unwrap();
+    write("app.contract", "component App:\n  view:\n    text \"Hi\"\n");
+    let next = |hosts: &str, args: &[&str]| {
+        let id = r#""app":{"id":"org.example.hosts","name":"Hosts"}"#;
+        write("app.json", &format!(r#"{{{id},"host":{{{hosts}}}}}"#));
+        let args: Vec<_> = args.iter().map(|arg| arg.to_string()).collect();
+        let out = crate::run(&args, app.path());
+        assert!(out.findings.is_empty(), "{:?}", out.findings);
+        out.next
+    };
+    let [left] = &next("", &["check"])[..] else {
+        panic!("one line names the hosts")
+    };
+    assert_eq!(left.argv, ["exact", "check", "web"]);
+    let all = "Not checked: ios, macos, android, web, linux, windows.";
+    assert!(left.why.starts_with(all), "{}", left.why);
+    let [left] = &next(r#""web":{},"android":{}"#, &["check"])[..] else {
+        panic!("one line names the hosts")
+    };
+    assert_eq!(left.argv, ["exact", "check", "ios"]);
+    assert!(
+        left.why
+            .starts_with("Not checked: ios, macos, linux, windows."),
+        "{}",
+        left.why
+    );
+    assert!(next("", &["check", "web"]).is_empty());
+}
+
+#[test]
 fn a_buffering_handler_gets_one_repair_on_each_unsupported_target() {
     let app = tempfile::tempdir().unwrap();
     let path = app.path().join("app.contract");
@@ -530,19 +562,19 @@ component Gym:
         "{findings:?}"
     );
     write("app.json", &declared);
-    // These two products link another session, which saves nothing.
-    let warned = |collection| {
+    let warned = |collection, account| {
         let manifest = contract::Manifest::read(app.path()).unwrap();
         let plan = contract::compile_path(&app.path().join("app.contract")).unwrap();
-        let findings = widgets(app.path(), &manifest, &plan, collection).unwrap();
+        let findings = widgets(app.path(), &manifest, &plan, collection, account).unwrap();
         findings.into_iter().map(|f| f.message).collect::<String>()
     };
     source(next, "text set");
-    assert_eq!(warned(false), "");
-    assert!(warned(true).contains("An app with a collection"));
+    assert_eq!(warned(false, false), "");
+    assert_eq!(warned(true, false), "");
+    assert!(warned(true, true).contains("an account collection"));
     std::fs::create_dir(app.path().join("data")).unwrap();
     write("data/Cargo.toml", "");
-    assert_eq!(warned(false), "");
+    assert_eq!(warned(false, false), "");
     let text = std::fs::read_to_string(app.path().join("app.contract")).unwrap();
     let canvas = text.replacen(
         "    text set\n",
@@ -550,7 +582,7 @@ component Gym:
         1,
     );
     write("app.contract", &canvas);
-    assert!(warned(false).contains("An app with canvas drawers"));
+    assert_eq!(warned(false, false), "");
     // An activity needs the same build, and takes the extension's rules.
     let activity = r#"{"app": {"id": "org.example.gym", "name": "Gym"},
         "live_activities": [{"kind": "rest", "component": "Rest", "state": "NextProps",
@@ -560,7 +592,7 @@ component Gym:
     write("app.contract", &(text + REST));
     let findings = run("check ios --strict");
     assert!(findings.is_empty(), "{findings:?}");
-    assert!(warned(true).contains("live activity rest: an iPhone app with a collection"));
+    assert!(warned(true, false).contains("live activity rest: an iPhone app with a collection"));
     // Android takes the parts of its notification from the state.
     for (field, said) in [
         ("set", None),
@@ -1088,4 +1120,44 @@ export function readTitle(): string {
             );
         }
     }
+}
+
+#[test]
+fn local_widget_survives_an_unavailable_activity() {
+    let app = tempfile::tempdir().unwrap();
+    std::fs::write(app.path().join("app.json"), r#"{"app":{"name":"Shelf","id":"org.example.shelf"},
+      "widgets":[{"kind":"reading","families":["systemSmall"],"component":"Reading",
+        "props":"Props","refresh":"values","preview":{"title":"empty"}}],
+      "live_activities":[{"kind":"rest","component":"Rest","state":"NextProps","preview":{"set":"One"}}]}"#).unwrap();
+    std::fs::write(
+        app.path().join("app.contract"),
+        r#"type Props = { title: string }
+type Entry = { date: number, props: Props }
+type Note = { id: string, title: string, updatedAt: number }
+collection notes: Note key id origin:
+  order (updatedAt desc)
+component App:
+  state label = "First"
+  derive values = [Entry(date=1, props=Props(title=label))]
+  view:
+    list virtualized=true height=384 estimated-item-height=48:
+      for n in notes:
+        text n.title
+component Reading:
+  props:
+    title: string
+  view:
+    text title
+type NextProps = { set: string }
+"#
+        .to_owned()
+            + REST,
+    )
+    .unwrap();
+    let result = crate::run(&["check".into(), "ios".into()], app.path());
+    assert!(
+        matches!(&result.findings[..], [one] if one.message.contains("live activity rest")),
+        "{:?}",
+        result.findings
+    );
 }

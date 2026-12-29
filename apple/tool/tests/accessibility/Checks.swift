@@ -70,17 +70,23 @@ final class AccessibilityChecks {
     }
     guard snapshot.header.revision > waitingFor, host.acknowledgement == nil, host.failure == nil
     else { return poll() }
+    if CommandLine.arguments.contains("--collection-items") { return checkItems(host, snapshot) }
     if visibilityWork { return measureVisibility(host, snapshot) }
     if CommandLine.arguments.contains("--inline-controls") { return checkInline(host, snapshot) }
     if CommandLine.arguments.contains("--editor-hints") { return checkEditors(host, snapshot) }
     if CommandLine.arguments.contains("--system-actions") {
       return checkActionsInPage(host, snapshot)
     }
+    if CommandLine.arguments.contains("--a-rotor-pages") { return checkRotorPages(host) }
+    if CommandLine.arguments.contains("--a-rotor") { return checkRotor(host, snapshot) }
     if CommandLine.arguments.contains("--input-labels") { return checkNames(host, snapshot) }
     if CommandLine.arguments.contains("--access-focus") { return checkFocus(host, snapshot) }
     if CommandLine.arguments.contains("--button-value") { return checkValues(host, snapshot) }
     if CommandLine.arguments.contains("--activation-point") { return checkPoints(host, snapshot) }
     if CommandLine.arguments.contains("--tab-hints") { return checkTabHints(host, snapshot) }
+    if CommandLine.arguments.contains("--sidebar-disclosure") {
+      return checkSidebar(host, snapshot)
+    }
     if CommandLine.arguments.contains("--disclosure") { return checkDisclosure(host, snapshot) }
     if reference == nil, let parent = host.superview {
       let screen = ReferenceScreen(frame: host.frame)
@@ -301,6 +307,143 @@ final class AccessibilityChecks {
     step += 1
     poll()
   }
+  private var retainedRotor: UIAccessibilityCustomRotor?
+  private var rotorPage: UIView?
+  private var rotorSheet: UIView?
+
+  private func search(
+    _ rotor: UIAccessibilityCustomRotor?, from start: NSObject? = nil, backwards: Bool = false
+  ) -> NSObject? {
+    let query = UIAccessibilityCustomRotorSearchPredicate()
+    if let start {
+      query.currentItem = UIAccessibilityCustomRotorItemResult(
+        targetElement: start, targetRange: nil)
+    }
+    query.searchDirection = backwards ? .previous : .next
+    return rotor?.itemSearchBlock(query)?.targetElement as? NSObject
+  }
+
+  private func checkRotor(_ host: SessionView, _ snapshot: Snapshot) {
+    func button(_ id: String) -> UIControl? {
+      host.views.values.first { $0.accessibilityIdentifier == id } as? UIControl
+    }
+    let offered = host.accessibilityCustomRotors?.first
+    let actions = ["mark", "update", "hold", "hold", "toggle", "toggle"]
+    switch step {
+    case 0, 3, 5:
+      if offered != nil || search(retainedRotor) != nil {
+        failures.append("Rotor on an empty, inert or missing list at step \(step)")
+      }
+    default:
+      guard let a = button("A"), let update = button("update"),
+        let rotor = offered, rotor.name == "Missed answers",
+        let list = UInt32(exactly: snapshot.parent(a.tag)), let node = snapshot.node(list),
+        let presses = snapshot.order.first(where: { snapshot.text($0).hasPrefix("Presses ") })
+      else {
+        failures.append("Missing rotor or controls at step \(step)")
+        return finish()
+      }
+      if step == 1 {
+        retainedRotor = rotor
+        let stale = MainActor.assumeIsolated {
+          listRotor(host, host, list, node.generation &+ 1, "Missed answers")
+        }
+        if search(stale) != nil { failures.append("Wrong list generation answered") }
+      }
+      if step == 6 {
+        if search(retainedRotor) != nil { failures.append("Retired rotor reached the new list") }
+        host.dispose()
+        if host.accessibilityCustomRotors != nil || search(rotor) != nil {
+          failures.append("Rotor survived disposal")
+        }
+        return finish()
+      }
+      let expected = step == 1 ? ["A", "B", "C", "D"] : ["A", "C", "B", "D"]
+      let rows = snapshot.order.compactMap { id -> String? in
+        guard let view = host.views[id], let key = view.accessibilityIdentifier,
+          expected.contains(key), view.isAccessibilityElement,
+          view.accessibilityTraits.contains(.button)
+        else { return nil }
+        return key
+      }
+      if rows != expected {
+        failures.append("Expected accessible buttons \(expected), got \(rows)")
+      }
+      for start in [nil, update] {
+        if search(rotor, from: start) !== a
+          || search(rotor, from: start, backwards: true) !== button("C")
+        {
+          failures.append(
+            "Wrong endpoints from \(start == nil ? "no item" : "outside") at step \(step)")
+        }
+      }
+      let next = search(retainedRotor, from: a)
+      if step != 1 && search(rotor, from: next) != nil {
+        failures.append("A corrected answer stayed in the rotor")
+      }
+      let prior = search(retainedRotor, from: next, backwards: true)
+      records.append([
+        "next": (next as? UIControl)?.accessibilityIdentifier ?? "",
+        "previous": prior === a ? "A" : "",
+        "presses": snapshot.text(presses),
+      ])
+    }
+    waitingFor = snapshot.header.revision
+    button(actions[step])?.sendActions(for: .touchUpInside)
+    step += 1
+    poll()
+  }
+
+  private func checkRotorPages(_ host: SessionView) {
+    func button(_ id: String) -> UIControl? {
+      host.views.values.first { $0.accessibilityIdentifier == id } as? UIControl
+    }
+    guard let window = host.window, let root = window.rootViewController,
+      let control = button(["open", "show", "done", "leave", "open"][step]),
+      control.window === window,
+      let page = sequence(first: control as UIResponder, next: \.next)
+        .compactMap({ $0 as? UIViewController }).first,
+      page.transitionCoordinator == nil, !page.isBeingPresented
+    else { return poll() }
+    if step == 1 || step == 2 {
+      let sheet = step == 2
+      let prefix = sheet ? "sheet" : ""
+      guard let a = button(prefix + "A"), let b = button(prefix + "B"),
+        a.isDescendant(of: page.view), b.isDescendant(of: page.view)
+      else { return poll() }
+      guard let rotors = page.view.accessibilityCustomRotors, rotors.count == 1,
+        let rotor = rotors.first, let start = sheet ? a : button("moreA")
+      else {
+        failures.append("Missing or duplicate rotor at step \(step)")
+        return finish()
+      }
+      let next = search(rotor, from: start)
+      let prior = search(rotor, from: b, backwards: true)
+      records.append(["name": rotor.name, "next": next === b, "previous": prior === a])
+      if sheet {
+        rotorSheet = page.view
+        if rotorPage?.accessibilityCustomRotors != nil || search(retainedRotor) != nil {
+          failures.append("Covered page answered")
+        }
+      } else {
+        rotorPage = page.view
+        retainedRotor = rotor
+      }
+    } else if step == 3 {
+      guard root.presentedViewController == nil else { return poll() }
+      if rotorSheet?.accessibilityCustomRotors != nil || search(retainedRotor) !== button("A") {
+        failures.append("Dismissal did not restore the page rotor")
+      }
+    } else if step == 4 {
+      if rotorPage?.accessibilityCustomRotors != nil || search(retainedRotor) != nil {
+        failures.append("Popped page answered")
+      }
+      return finish()
+    }
+    step += 1
+    control.sendActions(for: .touchUpInside)
+    poll()
+  }
   /// The names that Voice Control and VoiceOver get, before and after a press and a removal.
   private func checkNames(_ host: SessionView, _ snapshot: Snapshot) {
     func view(_ name: String) -> UIView? {
@@ -437,6 +580,90 @@ final class AccessibilityChecks {
     if !control.accessibilityActivate() { failures.append("no press at step \(step)") }
     poll()
   }
+  private func checkItems(_ host: SessionView, _ snapshot: Snapshot) {
+    let groups = host.accessibilityElements as? [NSObject] ?? []
+    guard groups.map({ $0.accessibilityLabel }) == ["Fruits", "Folders", "Seats"],
+      groups.map({ $0.accessibilityContainerType }) == [.list, .list, .semanticGroup],
+      let list = groups.first,
+      let items = list.accessibilityElements as? [NSObject],
+      items.map({ $0.accessibilityLabel }) == ["Apple", "Banana", "Cherry"],
+      items.allSatisfy({ $0.isAccessibilityElement && !$0.accessibilityTraits.contains(.button) })
+    else {
+      failures.append("expected Fruits, Folders and Seats with three options in Fruits")
+      return finish()
+    }
+    let selected = items.filter { $0.accessibilityTraits.contains(.selected) }
+    records.append(["selected": selected.compactMap { $0.accessibilityLabel }])
+    guard items.map({ $0.accessibilityTraits.contains(.notEnabled) }) == [true, false, false] else {
+      failures.append("expected only Apple to be disabled")
+      return finish()
+    }
+    for (group, name) in zip(groups.dropFirst(), ["Projects", "A1"]) {
+      guard let members = group.accessibilityElements as? [NSObject], members.count == 1,
+        members[0].accessibilityLabel == name, members[0].isAccessibilityElement,
+        members[0].accessibilityTraits.contains(.selected)
+      else {
+        failures.append("expected one selected item named \(name)")
+        return finish()
+      }
+    }
+    guard step == 0 else { return finish() }
+    waitingFor = snapshot.header.revision
+    step += 1
+    guard items[2].accessibilityActivate() else {
+      failures.append("Cherry refused activation")
+      return finish()
+    }
+    poll()
+  }
+
+  private func checkSidebar(_ host: SessionView, _ snapshot: Snapshot) {
+    guard #available(iOS 18.0, *) else {
+      failures.append("expanded status requires iOS 18")
+      return finish()
+    }
+    func arrow(_ view: UIView) -> UIImageView? {
+      guard !view.isHidden, view.alpha > 0 else { return nil }
+      if let image = view as? UIImageView, image.image != nil { return image }
+      return view.subviews.compactMap(arrow).first
+    }
+    host.layoutIfNeeded()
+    var next: UIControl?
+    for name in ["favorites", "recent"] {
+      let rtl = name == "recent"
+      let open = step == 0 || (rtl && step == 1)
+      guard
+        let button = host.views.values.first(where: { $0.accessibilityIdentifier == name })
+          as? UIControl,
+        button.accessibilityExpandedStatus == (open ? .expanded : .collapsed),
+        let cell = button.subviews.first(where: { $0 is UICollectionViewListCell })
+          as? UICollectionViewListCell, cell.window != nil, !cell.isHidden, cell.alpha > 0,
+        cell.accessibilityElementsHidden, !cell.isUserInteractionEnabled,
+        !cell.bounds.isEmpty, button.bounds.contains(cell.frame),
+        cell.configurationState.isExpanded == open, cell.accessories.count == 1,
+        let image = arrow(cell), !image.bounds.isEmpty,
+        (abs(image.transform.b) > 0.99) == open,
+        button.bounds.contains(image.convert(image.bounds, to: button)),
+        (image.convert(image.bounds, to: button).midX < button.bounds.midX) == rtl
+      else {
+        failures.append("missing or incorrect \(name) disclosure at step \(step)")
+        return finish()
+      }
+      if step == (rtl ? 1 : 0) { next = button }
+      if step == 2 {
+        MainActor.assumeIsolated {
+          syncSectionAccessory(button as UIView, snapshot, UInt32(button.tag), 0)
+        }
+        if cell.superview != nil { failures.append("stale indicator") }
+      }
+    }
+    guard let next else { return finish() }
+    waitingFor = snapshot.header.revision
+    step += 1
+    next.sendActions(for: .touchUpInside)
+    poll()
+  }
+
   /// The state that VoiceOver reads, the side of the chevron, and the lines in the card.
   private func checkDisclosure(_ host: SessionView, _ snapshot: Snapshot) {
     func view(_ name: String) -> UIView? {
@@ -569,12 +796,18 @@ final class AccessibilityChecks {
       }
     }
   }
+  private func inlineElements(_ container: NSObject) -> [NSObject] {
+    let items = (container.accessibilityElements ?? []).compactMap { $0 as? NSObject }
+    checkOnce(items)
+    return items.flatMap { item in
+      item is UIScrollView && !item.isAccessibilityElement ? inlineElements(item) : [item]
+    }
+  }
   private var listen: UIAccessibilityCustomAction?
   /// The sentence and the viewless link offer the button's press until it is disabled, and
   /// again from the button that replaces it. Returns whether the press has been published.
   private func checkActions(_ host: SessionView, _ snapshot: Snapshot) -> Bool {
-    let objects = (host.accessibilityElements ?? []).compactMap { $0 as? NSObject }
-    checkOnce(objects)
+    let objects = inlineElements(host)
     let owners = ["Example sentence", "Speed"].compactMap { name in
       objects.first { $0.accessibilityLabel == name }
     }
@@ -679,7 +912,7 @@ final class AccessibilityChecks {
       failures.append("stale hint on \(element.accessibilityLabel ?? "-") at step \(step)")
     }
     if step == 2 && plot?.accessibilityHint != nil { failures.append("held plot has stale hint") }
-    let objects = (host.accessibilityElements ?? []).compactMap { $0 as? NSObject }
+    let objects = inlineElements(host)
     checkSpeech(objects)
     let charts = objects.filter { $0.accessibilityLabel == "Chart" }
     if charts.count != 1 || !charts[0].isAccessibilityElement
@@ -708,6 +941,33 @@ final class AccessibilityChecks {
     else {
       failures.append("missing or duplicate inline element")
       return finish()
+    }
+    if #available(iOS 18, *) {
+      let middle = element("middle")
+      if let middle, let passage = middle.superview {
+        for key in [\UIView.isHidden, \UIView.accessibilityElementsHidden] {
+          passage[keyPath: key] = true
+          if wrapped.accessibilityNextTextNavigationElement as? UIView !== actions
+            || actions.accessibilityPreviousTextNavigationElement as? UIView !== wrapped
+          {
+            failures.append("hidden paragraph in reading order")
+          }
+          passage[keyPath: key] = false
+        }
+      }
+      let order = [wrapped, middle, actions].compactMap { $0 }
+      if order.count != (step == 0 ? 3 : 2) {
+        failures.append("wrong paragraph count at step \(step)")
+      }
+      for (index, paragraph) in order.enumerated() {
+        let previous = index == 0 ? nil : order[index - 1]
+        let next = index + 1 == order.count ? nil : order[index + 1]
+        if paragraph.accessibilityNextTextNavigationElement as? UIView !== next
+          || paragraph.accessibilityPreviousTextNavigationElement as? UIView !== previous
+        {
+          failures.append("wrong neighbours for paragraph \(index) at step \(step)")
+        }
+      }
     }
     let hint = step == 0 ? "Shows only favorites" : "Shows all items"
     if filter.accessibilityLabel != "Favorites" || filter.accessibilityHint != hint {
@@ -973,3 +1233,11 @@ final class AccessibilityChecks {
 }
 
 private func watchAccessFocus(_: some UIView) {}
+
+private func listRotor(_: some UIView, _: UIView, _: UInt32, _: UInt32, _: String)
+  -> UIAccessibilityCustomRotor
+{
+  preconditionFailure("The rotor fixture must link the list reader")
+}
+
+private func syncSectionAccessory(_: some UIView, _: Snapshot, _: UInt32, _: UInt32) {}

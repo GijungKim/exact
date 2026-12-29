@@ -221,7 +221,7 @@ component Card:
     // A tap reaches the running app without a launcher of its own, so windows need no other activity.
     let window = write("openWindow(\"/\", reuse=false)\n    send sent = startActivity(\"ride\", State(place=\"Here\", done=0))");
     assert!(exact_core_link::plan_opens_android_windows(&window));
-    assert!(!crate::native_views::protocol::validate(&window, &Default::default()).unwrap());
+    assert!(!crate::native_views::protocol::validate(&window, &Default::default(), &[]).unwrap());
 
     // The Windows builder links no generated host code.
     assert!(crate::native_views::stage_or_check(&plan, &app, None, None, false).is_err());
@@ -256,7 +256,7 @@ fn an_app_with_push_opens_a_window_beside_its_launcher() {
     ] {
         std::fs::write(dir.path().join("app.contract"), calls).unwrap();
         let plan = super::android_plan(dir.path());
-        let document = crate::native_views::protocol::validate(&plan, &Default::default());
+        let document = crate::native_views::protocol::validate(&plan, &Default::default(), &[]);
         assert_eq!(document.unwrap(), opens);
     }
 }
@@ -430,7 +430,13 @@ component App:
     let out = dir.path().join("sensitive");
     stage_package(&writer, &out);
     assert!(out.join("Write.kt").exists() && out.join("WriteClip.kt").exists());
-    for unused in ["ReadText.kt", "WriteHtml.kt", "Sanitizer.kt"] {
+    for unused in [
+        "ReadText.kt",
+        "WriteHtml.kt",
+        "WriteImage.kt",
+        "ClipboardFiles.kt",
+        "Sanitizer.kt",
+    ] {
         assert!(!out.join(unused).exists(), "{unused}");
     }
     let calls = std::fs::read_to_string(out.join("bindings_0.kt")).unwrap();
@@ -452,10 +458,53 @@ fn choosing_a_photo_needs_no_library_permission() {
     let pick = r#""local/@exact/photos/pickMedia" -> setOf<String>()"#;
     assert!(calls.contains(pick), "{calls}");
     assert!(!calls.contains("queryLibrary"), "{calls}");
+    let bindings = read("bindings_0.kt");
+    assert!(bindings.contains("PhotoAsset"), "{bindings}");
+    for unused in ["LibraryPhoto", "PhotoLibrary"] {
+        assert!(!bindings.contains(unused), "{bindings}");
+    }
     assert!(manifest.contains("android.provider.action.PICK_IMAGES"));
     assert!(manifest.contains("android.intent.action.PICK"));
     assert!(out.join("Picker.kt").is_file());
     assert!(out.join("PhotoSelection.kt").is_file());
+}
+
+#[test]
+fn finding_a_photo_asks_for_images_and_links_no_picker() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../modules/packages/photos/tests/find");
+    let out = dir.path().join("found");
+    stage_package(&app, &out);
+    let read = |name: &str| std::fs::read_to_string(out.join(name)).unwrap();
+    let manifest = read("AndroidManifest.xml");
+    for permission in [
+        r#"android.permission.READ_MEDIA_IMAGES" />"#,
+        r#"android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />"#,
+        r#"android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />"#,
+    ] {
+        assert!(manifest.contains(permission), "{permission}\n{manifest}");
+    }
+    assert!(!manifest.contains("PICK_IMAGES") && !manifest.contains("READ_MEDIA_VIDEO"));
+    assert!(out.join("Library.kt").is_file() && !out.join("Picker.kt").exists());
+    let calls = read("calls.kt");
+    let asks = r#""local/@exact/photos/queryLibrary" -> setOf("android.permission.READ_MEDIA_IMAGES", "android.permission.READ_EXTERNAL_STORAGE")"#;
+    assert!(calls.contains(asks), "{calls}");
+    let bindings = read("bindings_0.kt");
+    assert!(bindings.contains("`openPhoto`(") && !bindings.contains("`pickMedia`("));
+
+    let copy = dir.path().join("unexplained");
+    std::fs::create_dir(&copy).unwrap();
+    let config = std::fs::read_to_string(app.join("app.json")).unwrap();
+    let config = config.replace("Finds the photo you took with a reading.", " ");
+    std::fs::write(copy.join("app.json"), config).unwrap();
+    let plan = android_plan(&app);
+    let error =
+        crate::stage_android_native_views(&plan, &copy, &dir.path().join("bad")).unwrap_err();
+    assert!(
+        error.contains("Explain android.permission.READ_MEDIA_IMAGES"),
+        "{error}"
+    );
 }
 
 #[test]

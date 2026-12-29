@@ -94,9 +94,12 @@ pub(crate) const FIND_ROWS: bool = cfg!(any(not(exact_core_product), exact_docum
 pub(crate) const LOST_ROWS: bool = cfg!(any(not(exact_core_product), exact_reader_lost));
 pub(crate) const SEEK_ROWS: bool = HOST_TOOL || cfg!(exact_media_seek);
 pub(crate) const CAPTURE_ROWS: bool = HOST_TOOL || cfg!(exact_canvas_capture);
+pub(crate) const SHOW_ROWS: bool = HOST_TOOL || cfg!(exact_show_file);
+pub(crate) const PICKER_ROWS: bool = HOST_TOOL || cfg!(exact_show_picker);
 pub(crate) const MOTION_ROWS: bool = HOST_TOOL || cfg!(exact_motion_transaction);
-/// No native host answers `motion("id", then=action)` yet, so no host tool admits it.
-pub(crate) const MOTION_RESULTS: bool = cfg!(exact_motion_results);
+pub(crate) const fn motion_results(apple: bool) -> bool {
+    cfg!(exact_motion_results) || HOST_TOOL && apple
+}
 pub(crate) const WHEEL_ROWS: bool = cfg!(any(not(exact_core_product), exact_native));
 pub(crate) const FIELD_PAINT: bool = HOST_TOOL || cfg!(exact_field_decorations);
 pub(crate) const VERTICAL_INPUT: bool = HOST_TOOL || cfg!(exact_vertical_input);
@@ -106,6 +109,8 @@ pub(crate) const VIDEO_POLICY: bool = HOST_TOOL || cfg!(exact_video_policy);
 pub(crate) const POPOVER_SIDE: bool = HOST_TOOL || cfg!(exact_popover_side);
 pub(crate) const WAKE_ROWS: bool = HOST_TOOL || cfg!(exact_wakelock);
 pub(crate) const ORIENTATION_ROWS: bool = HOST_TOOL || cfg!(exact_orientationlock);
+pub(crate) const KEYBOARD_CONTEXT: bool =
+    cfg!(any(not(exact_core_product), exact_keyboard_context));
 pub(crate) const WINDOW_REQUESTS: bool = HOST_TOOL || cfg!(exact_window_requests);
 /// An app that asks nothing of its window carries no name of a request.
 #[cfg(all(exact_core_product, not(exact_window_requests)))]
@@ -118,6 +123,17 @@ const _: () = {
         at += 1;
     }
 };
+// A selected archive must be able to name the condition even on a shared mobile host.
+const _: () = {
+    let mut found = false;
+    let mut at = 0;
+    while at < crate::catalog::PROPS.len() {
+        found |= crate::catalog::PROPS[at].0 == crate::vocab::PropId::ConfirmLeave as u16;
+        at += 1;
+    }
+    assert!(found == cfg!(exact_confirm_leave));
+};
+
 pub(crate) const KEYBOARD_ACCESSORY: bool =
     cfg!(any(not(exact_core_product), exact_keyboard_accessory));
 /// Whether a field can turn off inline predictions and Writing Tools.
@@ -152,6 +168,10 @@ pub(crate) fn screen(host: crate::AdmissionHost, key: &str, mask: u32) -> Option
 
 /// Host-specific columns have a storage kind even when another host refuses the key.
 pub(crate) fn held_kind(prop: u16) -> Option<K> {
+    #[cfg(exact_confirm_leave)]
+    if prop == crate::vocab::PropId::ConfirmLeave as u16 {
+        return Some(K::Bool);
+    }
     if WINDOW_REQUESTS && prop == crate::vocab::PropId::Screenbrightness as u16 {
         return Some(K::Float);
     }
@@ -163,8 +183,11 @@ pub(crate) fn held_kind(prop: u16) -> Option<K> {
             || (WAKE_ROWS && prop == crate::vocab::PropId::Wakelock as u16)
             || (ORIENTATION_ROWS && prop == crate::vocab::PropId::Orientationlock as u16)
             || (WINDOW_REQUESTS && prop == crate::vocab::PropId::Screencapture as u16)
+            || (cfg!(any(not(exact_core_product), exact_host_appkit))
+                && prop == crate::vocab::PropId::ScrollerStyle as u16)
             || (cfg!(any(not(exact_core_product), exact_mac_type_select))
                 && prop == crate::vocab::PropId::TypeSelect as u16)
+            || (KEYBOARD_CONTEXT && prop == crate::vocab::PropId::KeyboardContext as u16)
             || (KEYBOARD_ACCESSORY && prop == crate::vocab::PropId::KeyboardAccessory as u16)
             || (WRITING_SUGGESTIONS && prop == crate::vocab::PropId::WritingSuggestions as u16)
             || (WHEEL_ROWS && prop == crate::vocab::PropId::NavigationHistory as u16))
@@ -197,9 +220,20 @@ pub(crate) fn lookup_for(
     let canvas = host == crate::AdmissionHost::AndroidCanvas;
     let apple_canvas = apple || canvas;
     match key {
+        #[cfg(exact_confirm_leave)]
+        "prop.confirmLeave" if (apple || host == crate::AdmissionHost::Portable) => {
+            Some(Column(crate::vocab::PropId::ConfirmLeave as u16, K::Bool))
+        }
+        #[cfg(any(not(exact_core_product), exact_host_appkit))]
+        "prop.scrollerStyle" if appkit => {
+            Some(Column(crate::vocab::PropId::ScrollerStyle as u16, K::Str))
+        }
         #[cfg(any(not(exact_core_product), exact_mac_type_select))]
         "prop.typeSelect" if appkit => {
             Some(Column(crate::vocab::PropId::TypeSelect as u16, K::Str))
+        }
+        "prop.keyboardContext" if KEYBOARD_CONTEXT && host == crate::AdmissionHost::UIKit => {
+            Some(Column(crate::vocab::PropId::KeyboardContext as u16, K::Str))
         }
         "prop.keyboardAccessory" if KEYBOARD_ACCESSORY && host == crate::AdmissionHost::UIKit => {
             Some(Column(
@@ -240,7 +274,7 @@ pub(crate) fn lookup_for(
             crate::vocab::PropId::Screenbrightness as u16,
             K::Float,
         )),
-        "prop.textAxis" if VERTICAL_INPUT && canvas => Some(Metadata),
+        "prop.textAxis" if VERTICAL_INPUT && apple_canvas => Some(Metadata),
         "style.cursor" if appkit => Some(Paint(crate::vocab::StyleId::Cursor as u16)),
         "style.font_smoothing" if appkit => {
             Some(Paint(crate::vocab::StyleId::FontSmoothing as u16))
@@ -269,7 +303,10 @@ pub(crate) fn lookup_for(
         "style.symbol_effect" | "style.symbol_value" if !apple => None,
         "style.resize" if !apple => None,
         "style.overscroll_behavior_y" if !appkit => None,
-        "style.font_variant_caps" | "style.symbol_variant" | "style.allows_tightening"
+        "style.content_transition"
+        | "style.font_variant_caps"
+        | "style.symbol_variant"
+        | "style.allows_tightening"
             if !apple =>
         {
             None
@@ -300,13 +337,13 @@ pub(crate) fn lookup_for(
         "style.scroll_behavior" if !uikit => None,
         #[cfg(any(not(exact_core_product), exact_native))]
         "style.scroll_timeline_name" | "style.scroll_timeline_axis" if !uikit => None,
-        // The Android canvas and the GTK window follow a drag but no scroller.
+        // AppKit, Android and GTK follow a drag but no scroller.
         #[cfg(any(not(exact_core_product), exact_native))]
         "style.animation_timeline"
         | "style.animation_range"
         | "style.timeline_scope"
         | "style.drag_timeline"
-            if !uikit && !canvas && host != crate::AdmissionHost::Gtk =>
+            if !apple_canvas && host != crate::AdmissionHost::Gtk =>
         {
             None
         }
@@ -357,8 +394,11 @@ pub(crate) fn style_name(id: u16) -> Option<&'static str> {
 }
 
 pub(crate) const SCROLL_PHASE: &str = "resource.exactGeometry.scroll.phase";
+pub(crate) const TAB_ACCESSORY: &str = "resource.exactGeometry.tabAccessoryEnvironment";
 pub(crate) const SIZE_CLASSES: &str = "resource.exactGeometry.sizeClasses";
 
+/// What an action asks of a point, which a host that shows the engine's own layout answers.
+pub const POINT_KEYS: [&str; 2] = ["stdlib.elementFromPoint", "stdlib.elementsFromPoint"];
 /// The rows that show in a list, which a host answers from its own scroll reports.
 pub(crate) const VISIBLE_KEYS: &str = "resource.exactGeometry.visibleKeys";
 
@@ -373,10 +413,15 @@ pub(crate) fn node(id: u8) -> Option<Lower> {
 pub(crate) fn lookup(key: &str) -> Option<Lower> {
     if let Some(name) = key.strip_prefix("stdlib.") {
         return exact_plan::Stdlib::from_name(name)
-            // Only a host that reports scrollers and reads fields answers these two.
+            // Only a host that reports scrollers and reads fields answers these.
             .filter(|f| {
-                use exact_plan::Stdlib::{RangeFrame, ScrollMetrics};
-                !matches!(f, RangeFrame | ScrollMetrics) && exact_core_eval::calls::supports(*f)
+                use exact_plan::Stdlib::{
+                    ElementFromPoint, ElementsFromPoint, RangeFrame, ScrollMetrics,
+                };
+                !matches!(
+                    f,
+                    ElementFromPoint | ElementsFromPoint | RangeFrame | ScrollMetrics
+                ) && exact_core_eval::calls::supports(*f)
             })
             .map(|_| Literal);
     }

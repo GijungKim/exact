@@ -103,8 +103,8 @@ pub struct RenderCounters {
     /// Payload allocations still held by producers, in development builds.
     #[cfg(debug_assertions)]
     pub payloads_live: u64,
-    /// Bytes frames wrote to buffers and textures: what syncs marked, what a frame
-    /// that makes or grows a buffer writes whole, and each pass's uniforms.
+    /// Bytes written to buffers and textures by uploads and draws, including
+    /// full buffer writes on creation or growth and each pass's uniforms.
     pub frame_bytes: u64,
     /// Frames whose byte arena grew past what was reserved for it: what the
     /// view's last frame wrote.
@@ -204,6 +204,9 @@ pub struct Renderer {
     /// Reused by synchronization and frame sorts after their largest call.
     pub(crate) sort: exact_game_core::data::SortScratch,
     breaks: Vec<u32>,
+    /// The storage of the last frame a host gave back ([`Renderer::reuse`]).
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) spare: Option<Box<crate::frame::Spare>>,
     /// Advances at each sync that changed what every view shows, and at a rebuild.
     pub(crate) epoch: u64,
     pub(crate) state: PoseMap,
@@ -296,6 +299,8 @@ impl Renderer {
             last_sync: 0,
             sort: exact_game_core::data::SortScratch::new(),
             breaks: Vec::new(),
+            #[cfg(not(target_arch = "wasm32"))]
+            spare: None,
             epoch: 0,
             state: PoseMap::default(),
             moved_entities: Vec::new(),
@@ -499,10 +504,15 @@ impl Renderer {
                 if let Some(time) = registered.time {
                     (time.shader)(&mut shader.text);
                 }
+                if self.capabilities.contains(Capabilities::SHADER_F16) {
+                    if let Some(half) = crate::half_precision(&shader.text) {
+                        shader.text = half;
+                    }
+                }
                 shader
             };
             let key = match &self.keys {
-                Some(keys) => Some(key_of(keys, &registered, &shader.text)?),
+                Some(keys) => Some(key_of(keys, &registered, &shader.text, self.capabilities)?),
                 None => None,
             };
             (shader, key)
@@ -586,6 +596,7 @@ impl Renderer {
             #[cfg(all(target_arch = "wasm32", not(exact_baked_shaders)))]
             (time.shader)(&mut shader.text);
         }
+        let images = !registered.textures.is_empty();
         self.slots.push(Slot {
             producer,
             shader,
@@ -595,6 +606,9 @@ impl Renderer {
             moved: Vec::new(),
             registered,
         });
+        if images {
+            self.gpu.queue_images(&self.slots);
+        }
         #[cfg(not(target_arch = "wasm32"))]
         return Ok(());
     }

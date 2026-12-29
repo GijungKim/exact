@@ -28,6 +28,7 @@ import {
   functionKind,
   pageReader,
   withoutEmbed,
+  withoutHalf,
   withoutTimestamps,
   withoutCompute,
   verifyByteTable,
@@ -1314,12 +1315,42 @@ describe('delivery JavaScript bundling and minification', () => {
     }
   }, 120_000);
 
+  test('a build takes its default entry and page files from linked directories of the game and refuses one that leads outside it', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'game-page-links-'));
+    const build = async (name, link) => {
+      const dir = join(root, name);
+      for (const folder of [join(dir, 'built'), join(root, 'outside')]) {
+        await mkdir(folder, { recursive: true });
+        await writeFile(join(folder, 'index.html'), `<!-- own page -->${await readFile('game/web/fixture/index.html', 'utf8')}`);
+        await writeFile(join(folder, 'app.js'), 'window.app = 1;');
+      }
+      await symlink(link, join(dir, 'public'), 'dir');
+      await symlink('built', join(dir, 'web'), 'dir');
+      await copyFile('game/web/fixture/Cargo.toml', join(dir, 'Cargo.toml'));
+      const page = await readFile('game/web/fixture/page.mjs', 'utf8');
+      await writeFile(join(dir, 'page.mjs'), page.replace("html: 'index.html'", "files: ['public/app.js']"));
+      return runBuild(['--game', dir, '--development'], false, join(dir, 'dist'));
+    };
+    try {
+      const [inside, outside] = await Promise.all([build('inside', 'built'), build('outside-link', '../outside')]);
+      assert.equal(inside.code, 0, inside.err);
+      assert.match(await readFile(join(inside.dir, 'index.html'), 'utf8'), /<!-- own page -->/);
+      assert.equal(await readFile(join(inside.dir, 'public/app.js'), 'utf8'), 'window.app = 1;');
+      assert.notEqual(outside.code, 0);
+      assert.match(outside.err, /Missing page file public\/app\.js in the game's directory/);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  }, 120_000);
+
   test('development build ships unbundled source modules and honors --no-timestamps', async () => {
     assert.throws(() => assertUnbundledDev(['fixture.wasm', 'index.html', 'host.mjs', 'worker.mjs'], ['host.mjs', 'ring/ring.mjs']), /must stay unbundled; missing: ring\/ring\.mjs/);
     const dev = await runBuild(['--game', 'drift', '--development']);
     try {
       assert.equal(dev.code, 0, `dev build failed:\n${dev.err}`);
       const wasm = await readFile(join(dev.dir, 'fixture.wasm'));
+      const plain = await readFile(join(dev.dir, 'worker.mjs'), 'utf8');
+      assert.doesNotMatch(plain, /shader-f16|halfPrecision/);
       assert(wasm.includes('exact_game_drift::interactive::Receipt'), 'development keeps the resource type in diagnostics');
       const table = JSON.parse(await readFile(join(dev.dir, 'bytes.json'), 'utf8'));
       assert(table.files.some(f => f.file === 'ring/ring.mjs'), 'development ships ring/ring.mjs');
@@ -1332,8 +1363,13 @@ describe('delivery JavaScript bundling and minification', () => {
         .replaceAll('EXACT_GPU_TIMESTAMPS', 'true')
         .replace(/\/\* WARMUP \*\/.*?\/\* WARMUP_END \*\/\s*/gs, '');
       assert.equal(await readFile(join(dev.dir, 'ring/ring.mjs'), 'utf8'), ring);
-      const off = await runBuild(['--game', 'drift', '--development', '--no-timestamps'], false, dev.dir);
+      // Seed the alias in the Wasm bytes the build scans for optional shader arithmetic.
+      const off = await runBuild(['--game', 'drift', '--development', '--no-timestamps', '--seed-name', 'alias shading = f32;'], false, dev.dir);
       assert.equal(off.code, 0, off.err);
+      const withAlias = await readFile(join(dev.dir, 'worker.mjs'), 'utf8');
+      assert.match(withAlias, /shader-f16/);
+      assert.match(withAlias, /halfPrecision/);
+      assert.equal(withoutHalf(withAlias), plain);
       const { gpuTimestamps } = await import(join(dev.dir, 'ring/ring.mjs'));
       assert.equal(gpuTimestamps, false);
     } finally {

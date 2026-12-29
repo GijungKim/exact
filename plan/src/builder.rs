@@ -36,6 +36,9 @@ pub struct Face<'a> {
     pub stretch: [u16; 2],
     /// Italic, rather than normal.
     pub italic: bool,
+    /// The text sizes that the file has drawings for, low and high in CSS pixels; `[0, 0]` is
+    /// one drawing for every size.
+    pub optical: [u16; 2],
 }
 
 /// A plan under construction.
@@ -383,6 +386,8 @@ impl PlanBuilder {
                 stretch_min: face.stretch[0],
                 stretch_max: face.stretch[1],
                 italic: face.italic,
+                optical_min: face.optical[0],
+                optical_max: face.optical[1],
             });
         }
         let name = self.str(name);
@@ -1082,6 +1087,14 @@ impl PlanBuilder {
     /// settlement: a child's state used outside every region.
     pub fn set_slot_late(&mut self, id: SlotsId) {
         self.plan.slots[id.0 as usize].late = true;
+    }
+
+    /// Keep a root slot in the window restoration record.
+    #[cfg(exact_restoration_state)]
+    pub fn restore_slot(&mut self, slot: SlotsId) {
+        self.plan
+            .restoration_state
+            .push(RestorationStateRow { slot });
     }
 
     /// Mark a root slot persisted (LLP 1116 D5), or not.

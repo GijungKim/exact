@@ -18,6 +18,7 @@ extension NSControl {
   }
 }
 
+private func clearMacMeter<T>(_: T) {}
 private func applyBoxEdges(_: some NSView, _: UInt32) {}
 private func boxEdgeFace(_ view: some NSView) -> NSView { view }
 
@@ -146,6 +147,7 @@ class SceneBoxView: SceneLayerNode {
   }
 
   func resetForRecycle(newId: UInt32) {
+    clearMacCollection()
     applyBoxEdges(self, 0)
     // The old view's resize rule must not move or stretch the next row.
     autoresizingMask = []
@@ -163,6 +165,7 @@ class SceneBoxView: SceneLayerNode {
     (isHoveringNode, listensHover, listensKey, listensContextMenu) = (false, false, false, false)
     (pointerTarget, windowRegion, hitSlop) = (MacPointerTarget(), .around, NSEdgeInsets())
     clearMacAccessValue(self)
+    clearMacMeter(self)
     syncAccessibility(role: .group, label: "", identifier: "", enabled: true)
     if appearance != nil { appearance = nil }
     removeAppMaterialFromBox(self)
@@ -240,6 +243,9 @@ class SceneBoxView: SceneLayerNode {
     CATransaction.begin()
     CATransaction.setDisableActions(true)
     paintedBounds = bounds
+    #if MAC_SYSTEM_BACKGROUNDS
+      watchBackground(self, paint)
+    #endif
     defer {
       NativeGradient.current(self)?.paint(fillLayer ?? layer, dark: dark)
       backgroundTransition.painted(fillLayer ?? layer)
@@ -253,8 +259,7 @@ class SceneBoxView: SceneLayerNode {
       painted = (dark, scale, clips, 0, nil, headerFace)
       return
     }
-    let bg = dark ? p.background_dark : p.background_light
-    let bgColor: CGColor? = (bg & 255) == 0 ? nil : packedCGColor(bg)
+    let bgColor = macBackground(self, p, dark: dark)
     let border = MacBoxBorder(p: p, dark: dark)
     if border.uniform {
       MacBoxBorder.clear(&borderLayers)
@@ -295,7 +300,15 @@ class SceneBoxView: SceneLayerNode {
 
   override func viewDidChangeEffectiveAppearance() {
     super.viewDidChangeEffectiveAppearance()
-    if canReusePaint, painted?.dark == macViewIsDark(self) { return }
+    if canReusePaint, painted?.dark == macViewIsDark(self) {
+      #if MAC_SYSTEM_BACKGROUNDS
+        guard let paint, paint.background_dark == 0, paint.background_light != 0,
+          paint.background_light & 255 == 0
+        else { return }
+      #else
+        return
+      #endif
+    }
     painted = nil
     needsDisplay = true
   }
@@ -413,7 +426,8 @@ class SceneBoxView: SceneLayerNode {
 
   override func isAccessibilityElement() -> Bool {
     guard !axHidden else { return false }
-    return isPressable || axRole == .list || axRole == .button || axRole == .checkBox
+    return isPressable || macCollectionElement(axRole) || axRole == .list || axRole == .button
+      || axRole == .checkBox
       || axRole == .radioButton || isMacHeading(axRole)
       || !axLabel.isEmpty
   }
@@ -584,6 +598,16 @@ final class MacButtonFace: SceneBitmapView {
   var isRtl = false
   override var isFlipped: Bool { false }
 
+  func alignCaption() {
+    switch faceSpec.textAlign {
+    case 1: cell.alignment = isRtl ? .right : .left
+    case 2: cell.alignment = isRtl ? .left : .right
+    case 3: cell.alignment = .left
+    case 4: cell.alignment = .right
+    default: cell.alignment = .center
+    }
+  }
+
   func applyAccent(_ accent: Bool, disabled: Bool) {
     let wasAccented = faceSpec.bezel == .accent && cell.isBordered
     guard accent || wasAccented else { return }
@@ -726,13 +750,7 @@ class SceneControlView: MacInterestControl {
     view.userInterfaceLayoutDirection = isRtl ? .rightToLeft : .leftToRight
     cell.userInterfaceLayoutDirection = view.userInterfaceLayoutDirection
     cell.isBordered = bordered
-    switch resolvedSpec.textAlign {
-    case 1: cell.alignment = isRtl ? .right : .left
-    case 2: cell.alignment = isRtl ? .left : .right
-    case 3: cell.alignment = .left
-    case 4: cell.alignment = .right
-    default: cell.alignment = .center
-    }
+    view.alignCaption()
     if resolvedSpec.lineBreak == 2 {
       cell.wraps = true
       cell.usesSingleLineMode = false
@@ -950,3 +968,5 @@ final class SceneProgressView: SceneBoxView {
 
 // An app with a heading links the concrete overload.
 @inline(__always) private func isMacHeading<T>(_: T) -> Bool { false }
+
+@inline(__always) private func macCollectionElement<T>(_: T) -> Bool { false }

@@ -47,8 +47,14 @@ impl Pictures {
         picture
     }
 
-    pub fn remove(&mut self, source: &str) {
-        self.sizes.remove(source);
+    /// The size of a source's picture.
+    pub fn size(&self, source: &str) -> Option<[u32; 2]> {
+        self.sizes.get(source).map(|(_, size)| *size)
+    }
+
+    /// Forgets a picture, and gives its number.
+    pub fn remove(&mut self, source: &str) -> Option<u32> {
+        self.sizes.remove(source).map(|(picture, _)| picture)
     }
 
     /// Adds what a glyph of one of the platform's fonts draws.
@@ -93,6 +99,10 @@ pub struct RasterKey {
 }
 
 impl RasterKey {
+    pub(crate) fn pixels(&self) -> i64 {
+        self.size.map(i64::from).iter().product()
+    }
+
     /// A picture of `natural` size in points, in the middle of the box.
     pub(crate) fn new(
         picture: u32,

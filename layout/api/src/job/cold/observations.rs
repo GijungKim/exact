@@ -35,6 +35,9 @@ impl<T: LayoutTree> Asking<'_, T> {
         let mut measured = core::mem::take(&mut work.cold_obs.measured);
         let any_measured = work.cold_obs.any_measured;
         let hands_over = work.cold_obs.hands_over;
+        if !waits && self.state.deferred.part_written() {
+            self.write_asked_by(records.iter().map(|rec| rec.parent));
+        }
         let shared = if joins.is_some() || !waits && (self.state.any_standing || any_measured) {
             let own = joins.map(|joins| (serial, joins));
             let runs = base..self.state.pass_serial;
@@ -114,6 +117,7 @@ impl<T: LayoutTree> Asking<'_, T> {
     ) {
         let mut last_parent: Option<(NodeKey, Epoch)> = None;
         let mut gaps = Vec::new();
+        let mut lack_height = Vec::new();
         // A later run's record of a height takes the place of an earlier one's.
         #[cfg(debug_assertions)]
         let mut heights = crate::no_std_collections::HashMap::new();
@@ -175,7 +179,7 @@ impl<T: LayoutTree> Asking<'_, T> {
                     orthogonal_flow: space.orthogonal_flow,
                     epoch: info.epoch,
                     max_content_only: rec.max_content_only,
-                    ..Default::default()
+                    ..IntrinsicInput::new(HeightKnown::First)
                 }
                 .normalize_for(
                     rec.child_solver,
@@ -186,14 +190,14 @@ impl<T: LayoutTree> Asking<'_, T> {
                 );
                 (inp, sizes)
             });
-            let measured = rec.measure_unconstrained_block.then(|| {
+            let mut measured = || {
                 let arena = &self.state.arena;
                 let mut space = rec.content_space(arena);
                 let is_leaf = info.children.is_empty();
                 let in_grid = rec.parent_solver == Solver::Grid;
                 space.ignore_own_size[1] |= is_leaf && !in_grid;
                 let space = arena.intern_space_for(&space, info.deps, info.hints);
-                if is_leaf && !rec.content_kept {
+                if is_leaf && rec.content_height == ContentHeight::Asked {
                     return (space, Some(rec.fragment));
                 }
                 let kept = is_leaf || !shared.2.is_empty();
@@ -205,7 +209,19 @@ impl<T: LayoutTree> Asking<'_, T> {
                 }
                 let joined = |id: &FragmentId| is_leaf || shared.2.contains(&(*id, rec.fragment));
                 (space, layout.filter(joined))
-            });
+            };
+            let mut measured = match rec.content_height {
+                ContentHeight::Unread => None,
+                _ => Some(measured()),
+            };
+            // Where the parent is only measured, the record stays incomplete, as for all else that a
+            // measure lacks. No wrong layout is known without this.
+            let shown = rec.content_height == ContentHeight::Shown && !measuring;
+            if let (true, Some((space, None))) = (shown, measured) {
+                lack_height.push(rec.child);
+                self.state.arena.release_space(space);
+                measured = None;
+            }
             if rec.child_run.is_some() {
                 let cache = self.state.caches.cache_for(&self.state.arena, rec.child);
                 cache.store(rec.child_solver, CacheKind::Layout, rec.fragment);
@@ -268,6 +284,13 @@ impl<T: LayoutTree> Asking<'_, T> {
                 let obs = self.state.caches.observation(&rec.child);
                 let stops = obs.is_some_and(|obs| obs.missed == Missed::Nothing);
                 assert!(!stops, "{:?} has a gap and is a boundary", rec.child);
+            }
+        }
+        for node in lack_height {
+            if let Some(obs) = self.state.caches.observation_mut(&node) {
+                if obs.missed == Missed::Nothing {
+                    obs.missed = Missed::Height;
+                }
             }
         }
         // A box's own record follows those of its children.

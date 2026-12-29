@@ -18,7 +18,7 @@ use std::fmt::Write as _;
 
 mod keys;
 
-pub use keys::{language_keys, languages, write_info_keys};
+pub use keys::{ios_info_keys, language_keys, languages, write_info_keys};
 
 const PLIST_HEADER: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
 <!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n\
@@ -141,6 +141,7 @@ const RESERVED_BUNDLE_ENTRIES: &[&str] = &[
     "vectors.bin",
     "font-stacks.json",
     "ExactDragReads.json",
+    "ExactShareReads.json",
     "default.metallib",
     "launch.exls",
     "fixtures.json",
@@ -231,6 +232,7 @@ const RESERVED_SWIFT_MODULES: &[&str] = &[
     "CoreHaptics",
     "CoreImage",
     "CoreMedia",
+    "CoreSpotlight",
     "CoreText",
     "CryptoKit",
     "Darwin",
@@ -248,6 +250,7 @@ const RESERVED_SWIFT_MODULES: &[&str] = &[
     "GameController",
     "ImageIO",
     "LinkPresentation",
+    "LocalAuthentication",
     "MapKit",
     "MediaPlayer",
     "MediaToolbox",
@@ -411,10 +414,12 @@ pub struct PlistOptions {
     pub user_interface_style: Option<String>,
     pub launch_colour: bool,
     pub app_accent: Option<[u32; 2]>,
+    pub accent_follows_dial: bool,
     pub category: Option<String>,
     pub query_schemes: Vec<String>,
     pub url_schemes: Vec<String>,
     pub protocol_routes: BTreeMap<String, String>,
+    pub webpage_origin: Option<String>,
     pub start_location: Option<String>,
     pub authentication_schemes: Vec<String>,
     pub allows_local_networking: bool,
@@ -472,6 +477,22 @@ fn invalid_manifest(message: impl Into<String>) -> StampError {
 }
 
 impl PlistOptions {
+    pub fn with_handoff(
+        mut self,
+        manifest: &contract::Manifest,
+        publish: bool,
+    ) -> Result<Self, StampError> {
+        if publish {
+            self.webpage_origin = Some(
+                manifest
+                    .handoff_origin()
+                    .map_err(invalid_manifest)?
+                    .to_owned(),
+            );
+        }
+        Ok(self)
+    }
+
     /// Apply the manifest settings common to linked apps and stamped hosts.
     pub fn with_manifest(mut self, manifest: &contract::Manifest) -> Result<Self, StampError> {
         let ios = &manifest.json["host"]["ios"];
@@ -488,7 +509,7 @@ impl PlistOptions {
                 })
                 .collect::<Result<_, _>>()?,
         };
-        self.info_keys = info_keys(&manifest.json, Target::Ios).map_err(invalid_manifest)?;
+        self.info_keys = ios_info_keys(&manifest.json).map_err(invalid_manifest)?;
         let start = manifest.json["start_url"].as_str().unwrap_or("/");
         validate_plist_xml_string("start_url", start).map_err(invalid_manifest)?;
         self.start_location = (!matches!(start, "" | "/")).then(|| start.to_owned());
@@ -712,6 +733,9 @@ pub fn render_info_plist(opts: &PlistOptions) -> String {
     if let Some([light, dark]) = opts.app_accent {
         let _ = writeln!(w.0, "<key>ExactAccentColor</key><array><integer>{light}</integer><integer>{dark}</integer></array>");
     }
+    if opts.accent_follows_dial {
+        w.bool_entry("ExactAccentFollowsDial", true);
+    }
     if !opts.url_schemes.is_empty() {
         w.0.push_str(
             "<key>CFBundleURLTypes</key><array><dict><key>CFBundleURLSchemes</key><array>",
@@ -725,6 +749,9 @@ pub fn render_info_plist(opts: &PlistOptions) -> String {
             w.str_entry(scheme, template);
         }
         w.0.push_str("</dict>\n");
+    }
+    if let Some(origin) = &opts.webpage_origin {
+        w.str_entry("ExactWebpageOrigin", origin);
     }
     if let Some(start) = &opts.start_location {
         w.str_entry("ExactStartLocation", start);
@@ -784,6 +811,7 @@ pub fn render_info_plist(opts: &PlistOptions) -> String {
         "BGTaskSchedulerPermittedIdentifiers",
         &opts.background_task_identifiers,
     );
+    w.str_array("ExactAlternateIcons", &opts.alternate_icons);
     if let Some(name) = &opts.asset_icon {
         let mut icons = XmlPlist("<dict><key>CFBundlePrimaryIcon</key><dict>".into());
         icons.str_entry("CFBundleIconName", name);

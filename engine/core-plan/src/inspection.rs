@@ -280,11 +280,17 @@ pub(super) fn inspect_rows<const DATA: bool, const SELECT: u32, const DOCUMENT: 
             emit("value.style.safe_area");
         }
         #[cfg(not(exact_core_no_std))]
-        // Only the Apple and Android hosts paint a radial gradient or a second layer.
+        // Android paints radial gradients and several layers, and the Apple hosts every form.
         if paint::LAYERS
-            && !(apple || host == AdmissionHost::AndroidCanvas)
+            && !apple
             && b.is_style(StyleId::BackgroundImage)
-            && styles.is_some_and(|s| paint::paints_layers(p, &b, s.parse))
+            && styles.is_some_and(|s| {
+                let refused = match host {
+                    AdmissionHost::AndroidCanvas => paint::LinearFill::apple_only,
+                    _ => paint::LinearFill::layered,
+                };
+                paint::paints(p, &b, s.parse, refused)
+            })
         {
             emit("value.style.background_image");
         }
@@ -466,6 +472,7 @@ pub(super) fn inspect_rows<const DATA: bool, const SELECT: u32, const DOCUMENT: 
                         c.refused_layout = true;
                     } else if !c.computed
                         && !dynamic_field_type
+                        && !b.is_prop(PropId::KeepMounted)
                         && !matches!(rule, Lower::Property(_) | Lower::Column(..))
                         && !(matches!(rule, Lower::Metadata)
                             && b.kind == BindingKind::Style
@@ -566,7 +573,8 @@ pub(super) fn inspect_rows<const DATA: bool, const SELECT: u32, const DOCUMENT: 
     let has_style = |id: StyleId| rules.contains_key(rule_key(BindingKind::Style, id as u16));
     let has_list_props = has_prop(PropId::Virtualized)
         || has_prop(PropId::InitialItemCount)
-        || has_prop(PropId::ReachMargin);
+        || has_prop(PropId::ReachMargin)
+        || has_prop(PropId::KeepMounted);
     let fixed_children = |i: usize, count| children[i] == count;
     let is_leaf = |i| fixed_children(i, 0);
     let computed_appearance =
@@ -610,10 +618,7 @@ pub(super) fn inspect_rows<const DATA: bool, const SELECT: u32, const DOCUMENT: 
         .native
         .filter(|t| host == AdmissionHost::Portable && t.desktop_audio);
     #[cfg(not(exact_core_product))]
-    let keeps_no_drags = matches!(
-        host,
-        UIKit | AppKit | AndroidCanvas | AdmissionHost::AndroidHybrid
-    );
+    let keeps_no_drags = matches!(host, AndroidCanvas | AdmissionHost::AndroidHybrid);
     let has_drag_start = lookup("handlers.event.scrolldragstart").is_some();
     let has_drag_end = lookup("handlers.event.scrolldragend").is_some();
     let has_refresh = lookup("handlers.event.refresh").is_some();
@@ -756,17 +761,23 @@ pub(super) fn inspect_rows<const DATA: bool, const SELECT: u32, const DOCUMENT: 
             }
         }
         // The core sizes controls from schema metrics (LLP 1069.001).
-        let (button, button_box) = match name {
+        let (measured, button_box) = match name {
             Some("Control") => {
                 let button = sites::button(p, &n);
-                if !button
-                    && sites::progress(p, &n).is_none()
-                    && sites::form_control(p, &n).is_none()
-                    && !controls()
-                {
+                let form = sites::form_control(p, &n);
+                if !button && sites::progress(p, &n).is_none() && form.is_none() && !controls() {
                     a.count_str("layout.control-metrics", 1, true);
                 }
-                (button, false)
+                use exact_core::layout_seam::LayoutKind;
+                let fitted = uikit
+                    && match form {
+                        Some(LayoutKind::Switch) => true,
+                        Some(LayoutKind::Date) => {
+                            !node_bindings(p, &n).any(|b| b.is_prop(PropId::Multiple))
+                        }
+                        _ => false,
+                    };
+                (button || fitted, false)
             }
             Some("Pressable") => (false, sites::button_box(p, &n)),
             _ => (false, false),
@@ -871,11 +882,30 @@ pub(super) fn inspect_rows<const DATA: bool, const SELECT: u32, const DOCUMENT: 
                 E::Pan if host == AndroidCanvas && presentation::owns_drag(p, &n) => {
                     Some("handlers.pan-target")
                 }
-                E::Selectionchange if uikit && !native_tables::editor(p, &n, Site::SELECTION) => {
+                #[cfg(any(not(exact_core_product), target_os = "linux"))]
+                E::Select
+                    if host == AdmissionHost::Gtk && sites::markdown_field(p, &n).is_none() =>
+                {
+                    Some("handlers.select-target")
+                }
+                E::Selectionchange
+                    if uikit
+                        && !native_tables::editor(p, &n, Site::SELECTION)
+                        && !(Site::SELECTION && selectable_text::<SELECT>(p, node_id, host)) =>
+                {
                     Some("handlers.selectionchange-target")
                 }
                 E::Selectionchange
                     if host == AndroidCanvas && !selectable_text::<SELECT>(p, node_id, host) =>
+                {
+                    Some("handlers.selectionchange-target")
+                }
+                #[cfg(any(not(exact_core_product), target_os = "linux"))]
+                E::Selectionchange
+                    if host == AdmissionHost::Gtk
+                        && (!selectable_text::<SELECT>(p, node_id, host)
+                            || runs::in_text(&opt_outs.mounts, &n)
+                            || runs::in_button(&opt_outs.mounts, &n)) =>
                 {
                     Some("handlers.selectionchange-target")
                 }
@@ -903,8 +933,7 @@ pub(super) fn inspect_rows<const DATA: bool, const SELECT: u32, const DOCUMENT: 
                 }
                 #[cfg(any(not(exact_core_product), target_os = "linux", exact_file_error))]
                 E::Error if sites::file_input(p, &n) => {
-                    (host != AdmissionHost::Gtk && !apple && !preview)
-                        .then_some("handlers.file-error")
+                    (host == AdmissionHost::Portable && !preview).then_some("handlers.file-error")
                 }
                 #[cfg(any(not(exact_core_product), exact_core_dynamic, exact_mac_file_drops))]
                 E::Error if handles(p, &n, E::Drop) => {
@@ -970,8 +999,7 @@ pub(super) fn inspect_rows<const DATA: bool, const SELECT: u32, const DOCUMENT: 
         }
         let kind = BoxKind {
             text,
-            button,
-            control: name == Some("Control"),
+            unmeasured_control: name == Some("Control") && !measured,
             field: name == Some("TextInput"),
             image: name == Some("Image"),
             metadata: name == Some("Head"),
@@ -1281,6 +1309,7 @@ pub(super) fn inspect_rows<const DATA: bool, const SELECT: u32, const DOCUMENT: 
                 && rule.is_some()
                 && opt_out(&b) == Some(false)
                 && !((uikit
+                    || host == AppKit && literal_text(p, &n, PropId::SemanticTag) == Some("article")
                     || host == AdmissionHost::AndroidCanvas && n.node_type == NodeType::View as u8)
                     && links.native.is_some_and(|n| n.selection_groups)
                     && selectable_group(p, node_id, &b, leaf)
@@ -1297,7 +1326,8 @@ pub(super) fn inspect_rows<const DATA: bool, const SELECT: u32, const DOCUMENT: 
                     && n.node_type == NodeType::Text as u8
                     && !runs::in_text(&opt_outs.mounts, &n)
                     && !binds_focus_or_link(p, &n)
-                    && n.handlers.iter().all(|id| p.handler(id).event == E::Hover))
+                    && (n.handlers.iter())
+                        .all(|id| matches!(p.handler(id).event, E::Hover | E::Selectionchange)))
                 && !((apple || host == AdmissionHost::AndroidCanvas)
                     && links.native.is_some_and(|n| n.selectable_paragraphs)
                     && selection_binding(p, &b)

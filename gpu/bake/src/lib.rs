@@ -1,7 +1,9 @@
 //! Build-time shader translation and recording rewrite (LLP 1187 D3).
 #![forbid(unsafe_code)]
 pub mod canvas;
+mod half;
 mod reflect;
+pub use half::check_shading;
 mod rewrite;
 pub use reflect::{reflect_wgsl, shader_key, validate_effect_snippet, validate_wgsl};
 pub use rewrite::{
@@ -10,6 +12,9 @@ pub use rewrite::{
 };
 
 mod compiler;
+mod inspect;
+mod specialize;
+pub use specialize::{Specialization, SpecializedShader};
 mod metal;
 pub use metal::{MetalTranslation, bake_metal, translate_metal};
 
@@ -51,3 +56,7 @@ pub use surface::{Call, REFUSED, bake_surface, check_surface, write_surfaces};
 
 mod game;
 pub use game::{GameShaderLedger, GameTarget, ShaderRequest, bake_game};
+mod passes;
+
+mod native;
+pub use native::TrustedCompute;

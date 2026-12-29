@@ -1,11 +1,17 @@
 import LinkPresentation
 import UIKit
 
+@MainActor private func barPopoverSource(_ item: some UIBarButtonItem)
+  -> UIPopoverPresentationControllerSourceItem
+{ item }
+
 @MainActor func shareCommands(_: SessionView) -> AppleShareDecoder {
   AppleShareDecoder()
 }
 
 extension SessionView {
+  @inline(__always) fileprivate func observeShare<T>(_: T, _: UIActivityViewController?) {}
+
   @inline(__always) fileprivate func sharingBarItem<T>(_: T, in _: UIWindow) -> (
     UIViewController, UIBarButtonItem
   )? { nil }
@@ -61,10 +67,13 @@ extension AppleShareDecoder {
   @MainActor mutating func apply(_ host: SessionView, _ kind: UInt32, _ argument: UInt32) {
     let request = read(kind, argument)
     guard kind == 15 else { return }
+    let ticket = takeTicket()
     guard let request, let (presenter, sheet) = request.activity(in: host) else {
+      host.observeShare(ticket, nil)
       AppleShareDecoder.refused()
       return
     }
+    host.observeShare(ticket, sheet)
     presenter.present(sheet, animated: true)
   }
 }
@@ -130,7 +139,7 @@ extension AppleShareDecoder.Request {
     source: UIView?, button: UIBarButtonItem?
   ) {
     if let button {
-      popover.sourceItem = button
+      popover.sourceItem = barPopoverSource(button)
     } else if let source {
       popover.sourceItem = source
     } else {

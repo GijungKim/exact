@@ -195,8 +195,13 @@ pub(crate) fn check_prop_value(
             return err("lower-attr-value", why, span);
         }
     }
-    if let (PropId::TransferEffect | PropId::BarAxis, PropSyntax::Words(allowed, why)) =
-        (prop, syntax)
+    if let (
+        PropId::TransferEffect
+        | PropId::BarAxis
+        | PropId::VisibilityPriority
+        | PropId::NavigationBackDisplay,
+        PropSyntax::Words(allowed, why),
+    ) = (prop, syntax)
     {
         let mut words = Vec::new();
         string_leaves(value, &mut words);

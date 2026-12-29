@@ -11,16 +11,17 @@ pub fn select(
     triple: &str,
     development: bool,
     selected: Option<&str>,
+    live: bool,
     sources: &mut Vec<PathBuf>,
 ) -> Result<()> {
     sources.extend([
-        archive_with(out, cache, sdk, triple, development, selected)?,
+        archive_with(out, cache, sdk, triple, development, selected, live)?,
         root().join("apple/transport/TransportHost.swift"),
     ]);
     Ok(())
 }
 pub fn archive(out: &Path, sdk: &str, triple: &str, development: bool) -> Result<PathBuf> {
-    archive_with(out, out, sdk, triple, development, None)
+    archive_with(out, out, sdk, triple, development, None, false)
 }
 /// Bind session calls and request accessors to the same engine owner.
 /// A worker request carries a ticket in place of the loader exchange.
@@ -72,6 +73,7 @@ fn archive_with(
     triple: &str,
     development: bool,
     selected: Option<&str>,
+    live: bool,
 ) -> Result<PathBuf> {
     let source = root().join("apple/transport/Carrier.swift");
     let header = source.with_extension("h");
@@ -104,6 +106,11 @@ fn archive_with(
     source_paths(&mut args, cache, sdk);
     if development {
         args.extend(strings(&["-D", "DEVELOPMENT"]));
+        // Its hash differs in each compile of the same code, and would link the app again.
+        args.extend(strings(&[
+            "-Xfrontend",
+            "-disable-incremental-llvm-codegen",
+        ]));
     } else {
         args.extend(strings(swift_link::embedded_release_flags()));
     }
@@ -111,6 +118,10 @@ fn archive_with(
         let aliases = out.join("CarrierSelection.swift");
         fs::write(&aliases, body).map_err(|e| e.to_string())?;
         args.push(aliases.display().to_string());
+    }
+    if live {
+        let names = ["ReplyProtocol.swift", "CarrierProtocol.swift"];
+        args.extend(names.map(|name| source.with_file_name(name).display().to_string()));
     }
     args.extend([
         source.display().to_string(),

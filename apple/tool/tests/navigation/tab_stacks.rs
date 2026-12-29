@@ -20,6 +20,12 @@ fn realized_tab_stacks_stay_attached_and_lazy_tabs_defer_selection() {
     let bin = compile(&tab_src, "tab_stack");
     let seeds = [
         (
+            "drops-reselection",
+            "if index == selectedTabIndex, dragRests(self)",
+            "if index == selectedTabIndex",
+            "reselecting Search must send one press to the router",
+        ),
+        (
             "uses-inert",
             "snapshot.acceptsTarget(node.node, generation: node.generation),",
             "!snapshot.inert(node.node),",
@@ -498,6 +504,18 @@ fn a_docked_keyboard_covers_the_tab_bar_and_shortens_its_pages() {
             "inside a painted root the tabs end at",
         ),
         (
+            "clips-keyboard",
+            "if outer.covered > 0,",
+            "if false,",
+            "inside a keyboard clip the tabs end at",
+        ),
+        (
+            "counts-full-keyboard",
+            "return (frame, covered)",
+            "return (frame, outer.covered)",
+            "at a fixed clip the page ends at",
+        ),
+        (
             "lifts-bar",
             "guard let root = session.superview, let top",
             "guard false, let root = session.superview, let top",
@@ -602,6 +620,7 @@ fn a_docked_keyboard_covers_the_tab_bar_and_shortens_its_pages() {
 const SIDEBAR_PROBE_SWIFT: &str = concat!(
     include_str!("../../../tabs/SidebarTabs.swift"),
     include_str!("../../../tabs/InertTabs.swift"),
+    include_str!("../../../tabs/SidebarSections.swift"),
     include_str!("SidebarProbe.swift"),
 );
 
@@ -611,7 +630,10 @@ fn check_seeded(probe: &str, word: &str, seeds: &[(&str, &str, &str, &str)]) {
     let tab_src = tab_bar_source();
     let tmp = tempfile::tempdir().unwrap();
     let compile = |tabs: &str, probe: &str, name: &str| {
-        let defines = ["NAVIGATION", "NATIVE_HINTS"];
+        let mut defines = vec!["NAVIGATION", "NATIVE_HINTS"];
+        if word == "SIDEBAR" {
+            defines.push("TEST_IDENTIFIERS");
+        }
         compile_tab_bar_host(tmp.path(), tabs, probe, name, &defines)
     };
     let bin = compile(&tab_src, probe, word);
@@ -628,12 +650,21 @@ fn check_seeded(probe: &str, word: &str, seeds: &[(&str, &str, &str, &str)]) {
             (*name, bin, *failure)
         })
         .collect();
-    let Some(sim) = acquire_simulator() else {
+    let device = if word == "SIDEBAR" {
+        Some(
+            super::own_simulator::create(std::path::Path::new("xcrun"), "iPad").expect(
+                "The sidebar test requires an installed iOS runtime that supports an iPad.",
+            ),
+        )
+    } else {
+        acquire_simulator()
+    };
+    let Some(sim) = device else {
         return;
     };
     let res = run_on_sim(&sim, &bin);
     let stdout = String::from_utf8_lossy(&res.stdout);
-    if stdout.contains(&format!("{word}_SKIPPED")) {
+    if word != "SIDEBAR" && stdout.contains(&format!("{word}_SKIPPED")) {
         return;
     }
     assert!(
@@ -657,6 +688,42 @@ fn check_seeded(probe: &str, word: &str, seeds: &[(&str, &str, &str, &str)]) {
 #[test]
 fn sidebar_tabs_keep_their_stacks_when_other_tabs_change() {
     let seeds = [
+        (
+            "wrapper",
+            "return child\n}",
+            "return page\n}",
+            "missing crossfade preview",
+        ),
+        (
+            "empty-root",
+            "restoreSidebarSlot(self, tab, slotControllers[idx])",
+            "_ = tab",
+            "root shows empty content",
+        ),
+        (
+            "modal-selection",
+            "modal ? tabs.selectedTab === tab : path == location",
+            "path == location",
+            "modal changed favorite",
+        ),
+        (
+            "covered-action",
+            "live.acceptsTarget(child, generation: node.generation),",
+            "true,",
+            "covered action fired",
+        ),
+        (
+            "disabled-action",
+            "row.flags & (512 | 2) == 512",
+            "row.flags & 512 != 0",
+            "disabled action fired",
+        ),
+        (
+            "replace-links",
+            "retained[key]",
+            "retained[key].flatMap { $0.title == title ? $0 : nil }",
+            "favorite lost identity",
+        ),
         (
             "one-bar",
             "? .tabBar : .tabSidebar",
@@ -712,6 +779,18 @@ fn sidebar_tabs_keep_their_stacks_when_other_tabs_change() {
             "[\"Stats\"] stays hidden",
         ),
         (
+            "shared-label",
+            "return tab.inert",
+            "return labels.contains(tab.label)",
+            "shared name on",
+        ),
+        (
+            "search-in-floating-bar",
+            "fixed.remove(at: search)",
+            "_ = search",
+            "search 6",
+        ),
+        (
             "hides-namesake",
             "return cell(view) != nil || view.isDescendant(of: bar.tabBar)",
             "return true",
@@ -743,22 +822,34 @@ fn later_and_higher_siblings_cover_the_pages_of_tabs() {
             "the column ignores the list bottom",
         ),
         (
+            "column-outside",
+            ", !page.isDescendant(of: outer)",
+            "",
+            "the bar resized a view beside the page",
+        ),
+        (
+            "column-ambiguous",
+            "return hosts.count == 1 ? hosts[0] : nil",
+            "return hosts.first",
+            "the bar resized one of two possible columns",
+        ),
+        (
+            "column-empty",
+            "return hosts.count == 1 ? hosts[0] : nil",
+            "return nil",
+            "the first layout leaves an empty column under the list",
+        ),
+        (
             "column-restore",
             "column.frame = parent.bounds",
             "_ = parent.bounds",
             "the column ignores the list bottom",
         ),
         (
-            "column-last-only",
-            "for tab in tabs.reversed()",
-            "for tab in tabs.suffix(1)",
-            "the column ignores the list bottom",
-        ),
-        (
             "clipped-route",
-            "if canPlaceTabs(in: parent, over: outletParent)",
-            "if true",
-            "clipped route: the bar is covered",
+            "if parent.isDescendant(of: outletParent)",
+            "if !parent.clipsToBounds",
+            "the clipped route covers the control",
         ),
         (
             "hidden-chrome",
@@ -810,9 +901,9 @@ fn later_and_higher_siblings_cover_the_pages_of_tabs() {
         ),
         (
             "cut",
-            "view.clipsToBounds, !view.bounds.contains(whole)",
+            "holder.clipsToBounds",
             "false",
-            "clipped: the tabs are in another view",
+            "clipped: the tabs fill",
         ),
         (
             "moves-first",
@@ -834,19 +925,25 @@ fn later_and_higher_siblings_cover_the_pages_of_tabs() {
         ),
         (
             "masked",
-            "!shape.contains(",
-            "shape.isNull && shape.contains(",
-            "masked: the tabs are in another view",
+            "frame.intersection(holder.layer.convert(shape, from: mask))",
+            "frame.union(holder.layer.convert(shape, from: mask))",
+            "masked: the tabs fill",
         ),
         (
             "scrolls",
-            "!(at is UIScrollView), ",
-            "",
-            "scrolled: the tabs are in another view",
+            "dy: -scroll.contentOffset.y",
+            "dy: 0",
+            "scrolled: the tabs fill",
+        ),
+        (
+            "scrolled-mask",
+            "dx: -scroll.contentOffset.x",
+            "dx: 0",
+            "the scroll mask moved the tabs",
         ),
         (
             "reduced",
-            "targetBounds = holder.convert(targetBounds, from: target)",
+            "(targetBounds, underKeyboard) = tabFrame(\n        targetBounds, from: target, in: holder, keyboard: underKeyboard)",
             "targetBounds = holder.bounds",
             "short: the tabs fill",
         ),

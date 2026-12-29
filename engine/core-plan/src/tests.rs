@@ -8,6 +8,8 @@ mod admission_drawing_tests;
 mod admission_tests;
 #[path = "code_pool_tests.rs"]
 mod code_pool_tests;
+#[path = "component_frame_tests.rs"]
+mod component_frame_tests;
 #[path = "computed_tests.rs"]
 mod computed_tests;
 #[path = "../../core-link/src/style.rs"]
@@ -760,8 +762,11 @@ component App:
                     "style.timeline_scope",
                     "style.drag_timeline",
                 ];
-                // The Android canvas and the GTK window follow a drag but no scroller.
-                let drags = !matches!(host, AdmissionHost::AndroidCanvas | AdmissionHost::Gtk);
+                // AppKit, Android and GTK follow a drag but no scroller.
+                let drags = !matches!(
+                    host,
+                    AdmissionHost::AppKit | AdmissionHost::AndroidCanvas | AdmissionHost::Gtk
+                );
                 for key in (scrolls.iter()).chain(follows.iter().filter(|_| drags)) {
                     let key = *key;
                     assert!(expected.remove(key), "{key}");
@@ -789,11 +794,11 @@ component App:
             assert!(expected.remove("style.caret_color"));
         }
         if host == AdmissionHost::AndroidCanvas {
-            assert!(expected.insert("prop.textAxis".into()));
             assert!(expected.insert("prop.screencapture".into()));
             assert!(expected.insert("prop.screenbrightness".into()));
         }
         if apple || host == AdmissionHost::AndroidCanvas {
+            assert!(expected.insert("prop.textAxis".into()));
             assert!(expected.insert("prop.decorations".into()));
             assert!(expected.insert("prop.atomFaces".into()));
             assert!(expected.insert("table.sounds".into()));
@@ -803,6 +808,7 @@ component App:
         assert_eq!(lookup("style.max_text_size").is_some(), apple);
         assert!(apple || expected.remove("style.max_text_size"));
         for key in [
+            "style.content_transition",
             "style.font_variant_caps",
             "style.symbol_variant",
             "style.symbol_effect",
@@ -812,17 +818,23 @@ component App:
             assert_eq!(lookup(key).is_some(), apple, "{key}");
             assert!(apple || expected.remove(key), "{key}");
         }
+        if host == AdmissionHost::UIKit && crate::support::KEYBOARD_CONTEXT {
+            assert!(expected.insert("prop.keyboardContext".into()));
+        }
         if host == AdmissionHost::UIKit && crate::support::KEYBOARD_ACCESSORY {
             assert!(expected.insert("prop.keyboardAccessory".into()));
         }
         if apple && crate::support::WRITING_SUGGESTIONS {
             assert!(expected.insert("prop.writingSuggestions".into()));
         }
-        for key in ["stdlib.rangeFrame", "stdlib.scrollMetrics"] {
+        for key in ["stdlib.rangeFrame", "stdlib.scrollMetrics"]
+            .into_iter()
+            .chain(crate::support::POINT_KEYS)
+        {
             expected.remove(key);
-            let reads = apple
+            let reads = apple && !crate::support::POINT_KEYS.contains(&key)
                 || host == AdmissionHost::Gtk
-                || host == AdmissionHost::AndroidCanvas && key == "stdlib.scrollMetrics";
+                || host == AdmissionHost::AndroidCanvas && key != "stdlib.rangeFrame";
             assert_eq!(lookup(key).is_some(), reads, "{key}");
             if reads {
                 expected.insert(key.into());
@@ -857,11 +869,23 @@ component App:
             if cfg!(any(not(exact_core_product), exact_native)) {
                 expected.extend(APPKIT_WHEEL_KEYS.split_whitespace().map(String::from));
             }
+            if cfg!(any(not(exact_core_product), exact_host_appkit)) {
+                expected.insert("prop.scrollerStyle".into());
+            }
             if cfg!(any(not(exact_core_product), exact_mac_type_select)) {
                 expected.insert("prop.typeSelect".into());
             }
             assert!(matches!(lookup("style.resize"), Some(Lower::Metadata)));
         }
+        if cfg!(exact_confirm_leave)
+            && matches!(
+                host,
+                AdmissionHost::AppKit | AdmissionHost::UIKit | AdmissionHost::Portable
+            )
+        {
+            expected.insert("prop.confirmLeave".into());
+        }
+        assert!(expected.insert("table.restoration_state".into()));
         assert!(expected.insert("table.dials".into()));
         if host == AdmissionHost::AndroidCanvas {
             assert!(expected.insert("table.surface_colors".into()));
@@ -963,10 +987,7 @@ fn image_errors_require_a_provider_and_an_image_target() {
         let refused = inspect(&file).missing;
         assert_eq!(
             refused.contains_key("handlers.file-error"),
-            !matches!(
-                host,
-                AdmissionHost::Gtk | AdmissionHost::AppKit | AdmissionHost::UIKit
-            )
+            host == AdmissionHost::Portable
         );
         assert!(!refused.contains_key("handlers.error-target"));
         let draws = host != AdmissionHost::Portable;
@@ -1359,96 +1380,6 @@ component App:
     assert_eq!(Product::new(wide, DYNAMIC).err(), Some(expected));
 }
 
-fn framed_calls() -> Plan {
-    let source = include_str!("../tests/fixtures/display-length-fill.contract");
-    let p = contract::compile_at_tier(source, contract::ComponentTier::Frames).unwrap();
-    Plan::decode(&p.encode()).unwrap()
-}
-
-#[test]
-fn component_indexes_keep_fill_regions_and_first_definition_and_call_order() {
-    let mut p = framed_calls();
-    let def = p.component_defs[0].clone();
-    let root = p
-        .nodes
-        .iter()
-        .find(|n| n.arm == Some(def.arm) && n.parent.is_none())
-        .unwrap();
-    let expected = p
-        .region(p.arm(p.component_uses[0].arm.unwrap()).region)
-        .parent;
-    assert!(expected.is_some());
-    p.component_uses[1].arm = None;
-    p.component_uses[1].parent = None;
-    p.validate().unwrap();
-    assert_eq!(p.layout_parents()(&root), expected);
-    let check = |p: &Plan| {
-        let marks = p.component_regions();
-        assert!(marks.iter().filter(|&&x| x).count() >= 3);
-        for (i, &mark) in marks.iter().enumerate() {
-            assert_eq!(mark, p.is_component_region(exact_plan::RegionsId(i as u32)));
-        }
-        let parent = p.layout_parents();
-        for node in p.nodes.iter() {
-            assert_eq!(
-                parent(&node),
-                exact_core_regions::template::layout_parent(p, &node)
-            );
-        }
-    };
-    check(&p);
-    p.component_defs.push(def);
-    for site in &mut p.component_uses {
-        site.def = exact_plan::ComponentDefsId(1);
-    }
-    p.validate().unwrap();
-    assert_eq!(p.layout_parents()(&root), None);
-    check(&p);
-}
-
-#[test]
-fn display_sources_follow_a_single_fill_but_refuse_ambiguous_callers() {
-    let mut p = framed_calls();
-    let fill = p.component_use_frames[0].slot_arm;
-    let arm = p.component_uses[0].arm.unwrap();
-    let source = |p: &Plan, arm| {
-        display_scope::guard_payload::<true, false>(p, None, arm, 0, Opcode::LoadItem).cloned()
-    };
-    let expected = Some(p.region(p.arm(arm).region).clone());
-    assert_eq!(source(&p, Some(arm)), expected);
-    assert_eq!(source(&p, fill), expected);
-    assert!(
-        display_scope::guard_payload::<true, false>(&p, None, fill, 1, Opcode::LoadItem).is_none()
-    );
-    p.component_use_frames[1].slot_arm = fill;
-    p.validate().unwrap();
-    assert_eq!(source(&p, fill), None);
-    assert_eq!(source(&p, Some(arm)), expected);
-}
-
-#[test]
-fn component_frame_arity_uses_the_first_definition_frame() {
-    let mut p = framed_calls();
-    let empty = exact_plan::ComponentDefFramesRow {
-        def: p.component_uses[0].def,
-        slots: Default::default(),
-        action_props: Default::default(),
-    };
-    let mut one = empty.clone();
-    one.action_props.len = 1;
-    p.component_def_frames = vec![empty, one];
-    p.validate().unwrap();
-    p.component_def_frames.reverse();
-    assert!(matches!(
-        p.validate(),
-        Err(exact_plan::PlanError::BadReference {
-            table: "component_use_frames",
-            field: "action_args",
-            ..
-        })
-    ));
-}
-
 #[test]
 fn a_percent_knee_is_found_without_a_handler_and_in_text_that_the_app_puts_together() {
     for (gesture, found) in [
@@ -1487,4 +1418,30 @@ fn a_swipe_is_found_among_the_clauses_of_a_gesture() {
     ] {
         assert_eq!(drag_clauses(spec), (swipe, pan), "{spec}");
     }
+}
+
+#[test]
+fn departure_alone_needs_no_pane_requests() {
+    let plan = contract::compile(
+        r#"
+routes nav:
+  home "/" Home:
+    edit "/edit" Editor
+component App:
+  view:
+    main navigationKey=`${top(nav).id}`:
+      outlet
+component Home:
+  view:
+    text "Home"
+component Editor:
+  view:
+    column -exact-confirm-leave=true:
+      text "Draft"
+"#,
+    )
+    .unwrap();
+    let session = boot(&plan, 1, Constraints::new(20480, 40960)).unwrap();
+    let (routes, _) = session.route().unwrap();
+    assert!(session.split_panes(routes).requests.is_none());
 }

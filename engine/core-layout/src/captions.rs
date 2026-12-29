@@ -27,18 +27,16 @@ impl CoreLayoutDriver {
         }
     }
 
-    pub(super) fn collect_button_caption(
-        &self,
+    pub(super) fn collect_button_caption<'a>(
+        &'a self,
         owner: &NodeMeta,
         label: &mut String,
         first_caption_font: &mut Option<exact_core::layout_seam::FontSize>,
         symbol: &mut Option<SlotId>,
         custom_caption: &mut bool,
-    ) {
-        let Some(children) = &owner.captions else {
-            return;
-        };
-        for &child in children.iter() {
+    ) -> Option<&'a ComputedStyle> {
+        let mut first = None;
+        for &child in owner.captions.as_ref()?.iter() {
             let Some(meta) = self.nodes.find(&slot_key(child)) else {
                 continue;
             };
@@ -64,6 +62,7 @@ impl CoreLayoutDriver {
                     *first_caption_font = Some(font_size(meta.kind, &meta.style));
                 }
                 if !text.is_empty() {
+                    first.get_or_insert(&*meta.style);
                     if !label.is_empty() {
                         label.push(' ');
                     }
@@ -77,8 +76,16 @@ impl CoreLayoutDriver {
                 }
                 *symbol = Some(child);
             }
-            self.collect_button_caption(meta, label, first_caption_font, symbol, custom_caption);
+            let nested = self.collect_button_caption(
+                meta,
+                label,
+                first_caption_font,
+                symbol,
+                custom_caption,
+            );
+            first = first.or(nested);
         }
+        first
     }
 
     pub(super) fn captions_mut(&mut self, holder: SlotId) -> Result<&mut Vec<SlotId>, CoreFault> {
@@ -195,6 +202,16 @@ impl CoreLayoutDriver {
     /// Give a box its solver's style. A button box in it is sized by a rule that the
     /// box's display selects.
     pub(super) fn set_solver_style(&mut self, key: NodeKey, style: Rc<BoxStyle>) {
+        // Authored style changes leave the native clip allocation in place.
+        #[cfg(target_os = "macos")]
+        let style = {
+            let old = self.job.tree().style(key);
+            let mut style = style;
+            if old.has_gutter() && style.is_scroll_container() {
+                Rc::make_mut(&mut style).scrollbar_gutter = old.scrollbar_gutter;
+            }
+            style
+        };
         let redisplayed = self.job.tree().style(key).display != style.display;
         self.job.txn_set_shared_style(key, style);
         let held = self.buttons.as_ref();

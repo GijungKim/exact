@@ -51,10 +51,15 @@ import QuartzCore
   /// Loaded modules can decorate any projected route in the session. A full projection,
   /// subtitle refresh or Dynamic Type refresh of a styled title can repeat the callback.
   /// Dismissing search can repeat the callback when it restores a styled page.
-  /// Changes to buttons or search text alone do not trigger it.
+  /// Changes to buttons or search text alone do not notify modules.
   /// Inactive tabs wait for projection. Observer order is unspecified.
-  /// An animated push can begin before the first callback. Earlier projections are not replayed
-  /// when a module loads, including through a deferred view mount.
+  /// UIKit calls loaded modules before an animated push with a visible bar. A module
+  /// loaded later does not receive earlier projections.
+  ///
+  /// A native instance can install a bar item before the push if its factory requests
+  /// `firstFrame` and its node is a new zero-size direct child of the route. Its view
+  /// is still detached. Hidden and covered nodes are skipped. Mounted instances
+  /// receive projections for their own page, including button list rewrites.
   /// Filter controllers and apply changes idempotently. Do not retain a controller or replace its actions.
   @MainActor
   public protocol ExactNavigationItemObserver: AnyObject {
@@ -272,6 +277,10 @@ public final class ExactReply {
 public final class ExactNativeEvents {
   private let emit: (ExactNativeAction, String) -> Void
   private let onIntrinsicSize: (CGSize, CGFloat?) -> Void
+  private var clock: (context: ExactModuleContext, shown: () -> Bool)?
+  private var nextFrame: UInt64 = 1
+  private var frameBodies: [UInt64: (ExactFrameTick) -> Void] = [:]
+  private var running: ExactTicket?
 
   public init(
     emit: @escaping (ExactNativeAction, String) -> Void,
@@ -287,6 +296,52 @@ public final class ExactNativeEvents {
     onIntrinsicSize: @escaping (CGSize) -> Void
   ) {
     self.init(emit: emit, onIntrinsicSize: { size, _ in onIntrinsicSize(size) })
+  }
+
+  /// Call `body` on each display frame while the host shows the page or pane that holds this view.
+  /// A Back swipe resumes calls as the page appears. An overlay that leaves the page behind a
+  /// backdrop lets it keep drawing. Keep the ticket while drawing. Releasing or stopping it ends
+  /// the calls, as does destroying the view.
+  public func frames(_ body: @escaping (ExactFrameTick) -> Void) -> ExactTicket {
+    guard clock != nil else { return ExactTicket {} }
+    let id = nextFrame
+    nextFrame &+= 1
+    let ticket = ExactTicket { [weak self] in
+      Task { @MainActor [weak self] in
+        self?.frameBodies[id] = nil
+        self?.updateFrames()
+      }
+    }
+    frameBodies[id] = { [weak ticket] tick in
+      if ticket?.active == true { body(tick) }
+    }
+    updateFrames()
+    return ticket
+  }
+
+  /// The host's side of `frames(_:)`. `shown` tells whether the view's page or pane is on screen,
+  /// and the host calls `updateFrames()` when its answer can have changed.
+  public func startFrames(on context: ExactModuleContext, while shown: @escaping () -> Bool) {
+    clock = (context, shown)
+  }
+
+  public func updateFrames() {
+    guard !frameBodies.isEmpty, let clock, clock.shown() else {
+      running = nil
+      return
+    }
+    guard running == nil else { return }
+    running = clock.context.frames { [weak self] tick in
+      guard let self else { return }
+      for id in frameBodies.keys { frameBodies[id]?(tick) }
+    }
+  }
+
+  /// End every subscription when the host retires the view.
+  public func endFrames() {
+    clock = nil
+    frameBodies.removeAll()
+    running = nil
   }
 
   public func press() { emit(.activate, "") }
@@ -358,6 +413,12 @@ open class ExactNativeInstance {
   }
 
   open func setProps(_ props: [String: String]) throws {}
+  /// Generated views override this for commands that declare a result.
+  open func commandReply(_ name: String, args: [String: Any]) throws -> Data {
+    try command(name, args: args)
+    return Data("null".utf8)
+  }
+
   open func command(_ name: String, args: [String: Any]) throws {
     throw NSError(
       domain: "ExactNativeInstance", code: 1,

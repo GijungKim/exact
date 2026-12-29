@@ -99,8 +99,25 @@ impl<
         Ok(self.closed || !self.prevented)
     }
 
+    #[cfg(feature = "desktop")]
+    pub(crate) fn request_desktop_close(&mut self) -> Result<(), String> {
+        if self.request_close()? {
+            self.closed = true;
+            return Ok(());
+        }
+        // The app may need an answer in a window that a status item hides.
+        #[cfg(feature = "kept-window")]
+        self.asked_window.get_or_insert(true);
+        Ok(())
+    }
+
     pub fn take_close(&mut self) -> bool {
         std::mem::take(&mut self.closed)
+    }
+
+    #[cfg(feature = "commands")]
+    pub fn take_unselect(&mut self) -> bool {
+        std::mem::take(&mut self.unselected)
     }
 
     /// `true` when the app wants its window in front, `false` when it wants it hidden.
@@ -340,6 +357,11 @@ impl<
                 }
             }
             ("preventDefault", _) => self.prevented = true,
+            #[cfg(feature = "commands")]
+            ("removeAllRanges", _) => {
+                self.unselected = true;
+                self.stale = true;
+            }
             ("close", None | Some("")) => self.closed = true,
             ("close", Some(_dialog)) => {
                 // The commit has already closed it, and a later command can have opened it again.
@@ -547,6 +569,22 @@ impl<
                 }
                 #[cfg(feature = "commands")]
                 Aimed::Edit(edit) => self.decline(&edit),
+                // `open_pickers` hands it to GTK.
+                #[cfg(feature = "commands")]
+                Aimed::Picker => {}
+            }
+        }
+    }
+
+    /// `command` hears the other commands by name.
+    #[cfg(feature = "commands")]
+    pub(super) fn open_pickers(&mut self, commands: Vec<exact_core_engine::HostCommand>) {
+        for command in commands {
+            if let exact_core_engine::HostCommand::ShowPicker { id, .. } = command {
+                if let Some(requests) = &mut self.native_aim {
+                    requests.push((id, Aimed::Picker));
+                    self.stale = true;
+                }
             }
         }
     }
@@ -996,7 +1034,13 @@ impl<
         self.stale &= held;
         let revision = self.unshown.take();
         if let Some(revision) = revision {
-            self.engine.acknowledge(self.acknowledgement(revision));
+            let shown = self.acknowledgement(revision);
+            self.engine.acknowledge(shown);
+            #[cfg(feature = "commands")]
+            {
+                let commands = self.engine.take_acknowledged_host_commands(shown);
+                self.open_pickers(commands);
+            }
         }
         if held || revision.is_some() {
             self.settle_shown()?;

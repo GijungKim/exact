@@ -356,9 +356,10 @@ def pack(origin, hourly=False, external_parts=None, version=None, managed_rust=N
 def stage_module_guide(core, tracked):
     # Keep the example paths relative to the guide, including its widget links.
     guides = {
-        "modules/AUTHORING.md", "apps/shop/app.contract",
+        "modules/AUTHORING.md", "modules/packages/calls/README.md", "apps/shop/app.contract",
         "modules/schema/src/local/install/audio/practice.contract",
         "modules/schema/src/local/install/documents/editor.contract",
+        "modules/schema/src/local/install/documents/text.contract",
         "modules/schema/src/local/install/maps/metro.contract",
         "modules/schema/src/local/install/microphone/clap-along.contract",
         "modules/schema/src/local/install/microphone/clap-along.ts",
@@ -377,6 +378,7 @@ def stage_module_guide(core, tracked):
         "android/hybrid/tests/fixtures/supabase/",
         "apple/tool/tests/fixtures/track-probe/",
         "apple/tool/tests/fixtures/sleep-probe/",
+        "apple/tool/tests/native_views/projector/",
     )
     for name in sorted(tracked):
         if name in guides or name.startswith(examples):
@@ -397,6 +399,7 @@ def stage_mac_sources(core):
         "apple/clipboard/ClipboardCommands.swift",
         "modules/packages/webview/swift/ExactWebView.swift",
         "modules/packages/webview/swift/BrowserProvider.swift",
+        "modules/packages/app-icon/swift/*.swift",
         "modules/packages/barcode-scanner/swift/*.swift",
         "modules/packages/maps/swift/*.swift",
         "modules/packages/clipboard/swift/*.swift",
@@ -515,7 +518,7 @@ def stage_android(core, directory, commit):
         # Only the kit of an app with sounds has the second library.
         for library in kit.glob("libexact_*.so"):
             shutil.copyfile(library, dest / library.name)
-    for name in ("android/hybrid/build.sh", "android/hybrid/delivery.sh", "android/hybrid/kotlin.sh",
+    for name in ("android/hybrid/build.sh", "android/hybrid/delivery.sh", "android/hybrid/kotlin.sh", "android/hybrid/host-sources.sh",
                  "android/hybrid/host-products.sh", "android/hybrid/plan-features.sh",
                  "android/hybrid/play-input.sh", "android/hybrid/package-apk.sh", "android/hybrid/icons.sh",
                  "android/hybrid/provider-flags.sh",

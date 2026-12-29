@@ -32,7 +32,12 @@ fn check_editor(plan: &Plan, key: &str, files: &[&str]) {
             match host {
                 AdmissionHost::AppKit | AdmissionHost::UIKit => false,
                 AdmissionHost::AndroidCanvas => {
-                    !["command.setSelectionRange", "command.selectText"].contains(&key)
+                    ![
+                        "command.setSelectionRange",
+                        "command.selectText",
+                        "command.format",
+                    ]
+                    .contains(&key)
                 }
                 _ => true,
             },
@@ -658,7 +663,7 @@ fn only_a_callable_image_copy_needs_the_grant_and_capture() {
 }
 
 #[test]
-fn only_uikit_links_the_picker_command_and_only_on_demand() {
+fn uikit_links_the_picker_command_only_on_demand() {
     use crate::build::{
         core_product::{Own, Selected},
         BuildAction,
@@ -689,16 +694,16 @@ fn only_uikit_links_the_picker_command_and_only_on_demand() {
         };
         let plan = contract::compile(&source).unwrap();
         exact_core_link::admit_ios(&plan, false).unwrap();
-        for host in [
-            AdmissionHost::AppKit,
-            AdmissionHost::AndroidCanvas,
-            AdmissionHost::Portable,
-        ] {
+        for host in [AdmissionHost::AndroidCanvas, AdmissionHost::Portable] {
             let gaps = exact_core_link::DYNAMIC
                 .admit_on(host, &plan, |_, _| {})
                 .unwrap()
                 .missing;
-            assert!(gaps.contains_key("command.showPicker"), "{gaps:?}");
+            assert_eq!(
+                gaps.contains_key("command.showPicker"),
+                host == AdmissionHost::Portable,
+                "{gaps:?}"
+            );
         }
         let mut seed = Selected::of(&BuildAction::LinkOwn(Own::Seed));
         let error = seed
@@ -778,5 +783,60 @@ fn indicator_flash_takes_one_id_on_apple_hosts() {
     }
     for args in ["", "1", r#""answer", true"#] {
         assert!(contract::compile(&source.replace(r#"("answer")"#, &format!("({args})"))).is_err());
+    }
+}
+
+#[test]
+fn only_motion_with_an_action_links_completion_even_without_fields() {
+    for (command, waits) in [("", false), (r#"    motion("card", then=advance)"#, true)] {
+        let plan = contract::compile(&format!(
+            r#"component Deck:
+  state graded = false
+  action advance:
+    graded = false
+  action grade:
+    graded = true
+{command}
+  view:
+    button (graded ? "Next" : "Good") id="card" press=grade
+"#
+        ))
+        .unwrap();
+        let commands = select(&plan, false, false, false).unwrap();
+        assert_eq!(commands.motion_results, waits);
+        let archive =
+            crate::build::SessionArchive::for_plan(&plan, false, None).unwrap_or_default();
+        let (_, _, args) = archive.recipe("out", "aarch64-apple-ios", "rust-native", "inputs");
+        assert_eq!(
+            args.iter().any(|arg| arg.contains("exact_motion_results")),
+            waits
+        );
+        assert_eq!(exact_core_link::plan_uses_host_commands(&plan), waits);
+        let mut sources = Vec::new();
+        emit(
+            None,
+            commands,
+            &mut sources,
+            &mut String::new(),
+            &mut String::new(),
+        );
+        if waits {
+            assert_sources(
+                &sources,
+                &[
+                    "FieldCommands.swift",
+                    "MotionResults.swift",
+                    "AnswerMotion.swift",
+                ],
+            );
+            for (canvas, origin) in [(true, false), (false, true)] {
+                assert_eq!(
+                    command_refusal(&plan, canvas, origin).unwrap().0,
+                    "command.motion.then"
+                );
+            }
+        } else {
+            assert!(sources.is_empty());
+        }
     }
 }

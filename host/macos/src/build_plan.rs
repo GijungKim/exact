@@ -44,6 +44,8 @@ pub(super) fn admit_updates(
     origin: bool,
     use_pack: bool,
 ) -> Result<Option<Vec<u8>>, String> {
+    reject_if!(use_pack && packages.mac_widgets.is_some() =>
+        "host.macos.widgetBundle needs a dedicated build. Omit the host pack options.".into());
     let updates = delivery::prepare(app_dir, header, sources, packages)
         .map_err(|e| format!("configure Mac updates: {e}"))?;
     reject_if!(updates.is_some() && origin =>
@@ -90,10 +92,14 @@ pub fn record_signing_plan(
         options.release,
     )
     .map_err(|refusals| presentation(whole.clone(), sites.clone(), refusals))?;
+    let standalone = !use_pack && !origin;
+    config
+        .admit_document(&plan, standalone)
+        .map_err(|r| presentation(plan.clone(), map.clone(), vec![r]))?;
     let (manifest, _) = admit_manifest(
         mapped_manifest(app_dir, Some(&map)).map_err(BuildError::Admission)?,
         &plan,
-        !use_pack && !origin,
+        standalone,
         !use_pack && account.is_some(),
         options.release,
     )

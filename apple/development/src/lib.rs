@@ -44,6 +44,25 @@ pub unsafe extern "C" fn exact_host_routes(bytes: *const u8, len: usize) -> bool
     exact_plan::Plan::decode(slice::from_raw_parts(bytes, len)).is_ok_and(|p| p.router.is_some())
 }
 
+/// # Safety
+/// The interactive session is exclusive and the plan is readable for len bytes.
+#[no_mangle]
+pub unsafe extern "C" fn exact_host_edit(raw: *mut c_void, bytes: *const u8, len: usize) -> bool {
+    if raw.is_null() || bytes.is_null() || cfg!(exact_apple_canvas) {
+        return false;
+    }
+    #[cfg(not(exact_apple_canvas))]
+    if exact_apple_images::drain_input(raw).is_err() {
+        return false;
+    }
+    (*raw.cast::<Session>()).engine().is_ok_and(|session| {
+        session
+            .engine
+            .replace_presentation(slice::from_raw_parts(bytes, len))
+            .is_ok()
+    })
+}
+
 pub const PLAN_FLAG_DIALOG_COMMANDS: u32 = 1 << 0;
 pub const PLAN_FLAG_BACK_GUARDS: u32 = 1 << 1;
 pub const PLAN_FLAG_NATIVE_DIALOG_INVOKERS: u32 = 1 << 2;
@@ -583,8 +602,13 @@ unsafe fn host_begin<const SKIP_DRAIN: bool>(
             Record::Inspect(id) => json!({"inspect":Listener::node(s,id.clone())?}),
             Record::Texts(id) if id.is_empty() => json!({"screen":true}),
             Record::Texts(id) => json!({"texts":Listener::node(s,id.clone())?, "testId":id}),
-            Record::Drag { test_id, by, .. } => {
-                json!({"scroll":Listener::node(s,test_id.clone())?, "drag":by, "inputTarget":test_id})
+            Record::Drag {
+                test_id,
+                by,
+                horizontal,
+                ..
+            } => {
+                json!({"scroll":Listener::node(s,test_id.clone())?, "drag":by, "horizontal":horizontal, "inputTarget":test_id})
             }
             Record::FinishDrag => json!({"finishDrag":true}),
             Record::Scroll { test_id, motion } => {

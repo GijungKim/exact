@@ -492,13 +492,16 @@ impl CoreLeaf {
         } else {
             let measurer = self.measurer.borrow();
             let mut nat = self.unwrapped(&measurer, font)?;
-            self.asked.host.set(self.asked.host.get() + 1);
-            let mut min = runs
-                .is_none()
-                .then(|| self.text.measure(&measurer, font, 0))
-                .flatten()
-                .unwrap_or_else(|| measurer.min_content(&self.text, font))
-                .map_err(|_| LeafFailure::InvalidReply)?;
+            let mut min = if runs.is_none() && self.is_one_word(&measurer, typography) {
+                nat
+            } else {
+                self.asked.host.set(self.asked.host.get() + 1);
+                runs.is_none()
+                    .then(|| self.text.measure(&measurer, font, 0))
+                    .flatten()
+                    .unwrap_or_else(|| measurer.min_content(&self.text, font))
+                    .map_err(|_| LeafFailure::InvalidReply)?
+            };
             if let Some((res_w, res_h)) = self.reservation_bounds(&measurer, font)? {
                 nat.width = nat.width.max(res_w);
                 nat.height = nat.height.max(res_h);
@@ -640,6 +643,30 @@ impl super::CoreLayoutDriver {
         }))
     }
 
+    #[cfg(any(not(exact_core_product), exact_geometry_observers))]
+    pub(crate) fn first_line_in_box(&self, id: SlotId) -> Option<i32> {
+        use exact_core::layout_seam::BASELINE_NOT_KNOWN;
+        let meta = self.nodes.find(&super::slot_key(id))?;
+        let key = meta.key.filter(|_| meta.participates)?;
+        let ask = |leaf: &dyn MeasureLeaf| {
+            let width = self.content_room(key)?[0];
+            leaf.measure([Some(width), None]).ok()?;
+            Some(leaf.first_line())
+        };
+        let leaf = self.job.tree().measured_leaf(key)?;
+        let line = if meta.leaf_stale {
+            // The solver keeps the leaf of other words, whose box is the same.
+            ask(&*self.make_leaf(id, meta.kind, &meta.style, &meta.text, meta.markdown))?
+        } else if meta.first_baseline == BASELINE_NOT_KNOWN {
+            ask(&**leaf)?
+        } else {
+            meta.first_baseline
+        };
+        let fragment = self.job.accepted_fragment(key)?;
+        let top = |f: &Fragment| f.padding.top + f.border.top;
+        Some(line + self.job.arena().with(fragment, top).raw())
+    }
+
     pub(crate) fn keeps_line_lengths(&self, kind: LayoutKind, style: &ComputedStyle) -> bool {
         !self.is_tier2_text(kind, style)
             && matches!(kind, LayoutKind::Text | LayoutKind::AbsentText)
@@ -671,6 +698,23 @@ impl super::CoreLayoutDriver {
                 || kind != LayoutKind::Image
                 || style.needs_image_size()
         });
+        #[cfg(exact_date_metrics)]
+        if kind == LayoutKind::Date {
+            if let Some(metrics) = self.measurer.borrow().buttons() {
+                // Button styles start at one. Style zero carries a language prefix and the ISO day.
+                let bytes = style.typography().language.bytes();
+                let tag = core::str::from_utf8(&bytes)
+                    .unwrap_or_default()
+                    .trim_end_matches('\0');
+                return Rc::new(button::ButtonLeaf::new(
+                    [0, tag.len() as u32],
+                    metrics.clone(),
+                    format!("{tag}{}", &**text),
+                    None,
+                    None,
+                ));
+            }
+        }
         let reservation = self.reservations.get(&id).cloned();
         #[cfg(exact_select_control)]
         let reservation = self.option_labels(id, kind).or(reservation);
@@ -773,7 +817,9 @@ impl super::CoreLayoutDriver {
                 let key = meta.key?;
                 let kind = meta.kind;
                 #[cfg(not(exact_host_appkit))]
-                if kind != LayoutKind::Button {
+                if kind != LayoutKind::Button
+                    && !(cfg!(exact_date_metrics) && kind == LayoutKind::Date)
+                {
                     return None;
                 }
                 if meta.is_caption

@@ -274,9 +274,13 @@ pub(super) fn imported_modules(
     plan.modules.iter().filter(|m| imported(plan, m))
 }
 
-pub(super) fn local_stream(plan: &exact_plan::Plan, source: &str) -> bool {
+pub(super) fn local_stream<'a>(
+    plan: &'a exact_plan::Plan,
+    source: &str,
+) -> Option<&'a exact_plan::SourcesRow> {
     plan.module_named(source)
-        .is_some_and(|m| m.live && !m.send && plan.str(m.package).starts_with("local/"))
+        .filter(|m| m.live && !m.send && plan.str(m.package).starts_with("local/"))
+        .map(|m| plan.source(m.source))
 }
 
 pub(super) fn module_calls(plan: &exact_plan::Plan) -> impl Iterator<Item = String> + '_ {
@@ -564,6 +568,7 @@ impl DeferredReplies {
 
 #[derive(Default)]
 pub(crate) struct Table {
+    pub time_zone: Option<Arc<tz::TimeZoneRef<'static>>>,
     fetch: Prefixes,
     /// Each `defer fetch` or `defer call` that has held no reply. A reload drops its rule and
     /// keeps this.

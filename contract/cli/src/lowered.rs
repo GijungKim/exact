@@ -14,7 +14,7 @@ use std::collections::BTreeMap;
 mod host_checks;
 mod selected;
 pub(crate) use host_checks::word;
-use host_checks::{alternates, icon_rows, multiple_selects, selection_actions, sidebar_tabs};
+use host_checks::{alternates, multiple_selects, selection_actions, sidebar_tabs};
 use selected::{compile_loaded_lowered_with_holes, declare_inferred_types};
 pub(crate) use selected::{infer_selected_types, CheckedSelection};
 
@@ -397,10 +397,26 @@ fn compile_loaded_once(
     // Arms of different platforms can use different packages of one short name.
     let every_arm = cx.selected.is_some();
     crate::search_controls::check(&file, host)
+        .and_then(|()| {
+            if host.is_some_and(|host| !crate::module_targets::restores(host)) {
+                if let Some(p) = file
+                    .components
+                    .iter()
+                    .flat_map(|c| &c.persist)
+                    .find(|p| p.restore)
+                {
+                    return Err(contract_lower::LowerError {
+                        id: "lower-window-restore",
+                        message: crate::module_targets::RESTORE_REMEDY.into(),
+                        span: p.span,
+                    });
+                }
+            }
+            Ok(())
+        })
         .and_then(|()| selection_actions(&file, host))
         .and_then(|()| sidebar_tabs(&file, host))
         .and_then(|()| multiple_selects(&file, host))
-        .and_then(|()| icon_rows(&file, host))
         .and_then(|()| alternates(&file))
         .and_then(|()| crate::text_ranges::refuse(&file, host))
         .map_err(|e| vec![sources.resolve(e.into())])?;
@@ -670,7 +686,18 @@ fn compile_loaded_once(
     let strings = strings::load_with_manifest(&app_root, manifest).map_err(joined)?;
     let checking = holes_out.is_some();
     let answers = host.or(sources.hostless.then_some("web"));
-    let finish = |plan: &mut Plan| -> Result<(), Vec<CompileError>> {
+    let finish = |plan: &mut Plan, account: bool| -> Result<(), Vec<CompileError>> {
+        if plan.publishes_handoff() {
+            if host.is_some_and(|target| target != "ios") || account {
+                return Err(invalid_manifest(
+                    "Use an ordinary iOS window host or remove handoff=true from the route.".into(),
+                    path,
+                ));
+            }
+            manifest
+                .handoff_origin()
+                .map_err(|why| invalid_manifest(why, &app_root.join("app.json")))?;
+        }
         if manifest.json["quiet_push_when_shown"] == true
             && !exact_module_schema::local::subscribes_to_push(plan)
         {
@@ -823,7 +850,7 @@ fn compile_loaded_once(
     let mut finalization_errors = None;
     const ACCOUNT_REFUSED: &str = "lower-account-admission";
     let mut finish_account = |plan: &mut Plan| {
-        finish(plan).map_err(|errors| {
+        finish(plan, true).map_err(|errors| {
             finalization_errors = Some(errors);
             contract_lower::LowerError {
                 id: ACCOUNT_REFUSED,
@@ -850,11 +877,16 @@ fn compile_loaded_once(
             ));
             let ships_ios = || manifest.json.pointer("/host/ios").is_some();
             if host.map_or_else(ships_ios, |host| host == "ios") {
-                let layouts = &exact_core_plan::presentation::PANE_LAYOUTS;
-                let panes = contract_analyze::check_arranged_panes(&file, layouts, |tag| {
-                    contract_lower::tags::tag(tag)
-                        .is_some_and(|t| t.node_type == exact_kernel_style::NodeType::View)
-                });
+                use exact_core_plan::presentation::{native_pane_layout, PANE_LAYOUTS};
+                let panes = contract_analyze::check_arranged_panes(
+                    &file,
+                    &PANE_LAYOUTS,
+                    native_pane_layout,
+                    |tag| {
+                        contract_lower::tags::tag(tag)
+                            .is_some_and(|t| t.node_type == exact_kernel_style::NodeType::View)
+                    },
+                );
                 own.extend(panes.into_iter().map(|e| CompileError {
                     pass: "warning",
                     ..e.into()
@@ -921,7 +953,7 @@ fn compile_loaded_once(
         if let Some(host) = host {
             manifest::auth::check_unsealed_headers(host, &file, &sources)?;
         }
-        finish(plan)
+        finish(plan, false)
     };
     let mut sites = sites;
     if let Some((plan, _)) = sites.as_mut().and_then(|s| s.unpruned.as_deref_mut()) {
@@ -947,7 +979,9 @@ fn compile_loaded_once(
         }
         account => account,
     };
-    if let (true, Some(sites), Some(warnings)) = (checking, &sites, warned) {
+    // A web build counts the warnings that `exact check web` shows.
+    let grouped = checking || matches!(capture, CaptureSites::Publication { .. });
+    if let (true, Some(sites), Some(warnings)) = (grouped, &sites, warned) {
         let plan = match &lowered {
             LoweredPlan::Ordinary(plan) => plan,
             LoweredPlan::Collection(plan, _) => plan.plan(),

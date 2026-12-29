@@ -8,6 +8,8 @@ mod function_requests;
 mod gestures;
 #[path = "web_tests/pages.rs"]
 mod pages;
+#[path = "web_tests/reach.rs"]
+mod reach;
 #[path = "web_tests/replies.rs"]
 mod replies;
 #[path = "web_tests/routes.rs"]
@@ -177,7 +179,7 @@ test "import"
         (10, "../etc/hosts"),
         (12, "/etc/hosts"),
         (15, "Move it to the launch lines"),
-        (19, "web tests do not support `emit"),
+        (19, "without a host, from a file of its own"),
         (21, "needs a finger"),
         (23, "has no `error` action on the web"),
     ];
@@ -268,8 +270,97 @@ fn only_an_explicit_web_host_selects_browser_tests() {
             "requires a host from web"
         );
     }
-    let (out, _) = run("exact test ios", &[]);
+    let (out, _) = run("exact test android", &[]);
     assert_eq!(out.findings[0].id, "cli.host-unsupported");
+}
+
+#[test]
+fn ios_tests_refuse_other_hosts_and_unsupported_steps_before_building() {
+    let suite = br#"test "browser" on web
+  back
+test "keys" on ios
+  tap "add"
+  tap "add" hover
+test "diagonal"
+  tap "list" drag 10 -20
+"#;
+    let files: super::Files = &[("app.contract", b"broken"), ("app.test.contract", suite)];
+    let (out, _) = run("exact test ios --json", files);
+    if !cfg!(target_os = "macos") {
+        assert_eq!(out.findings[0].id, "cli.host-unsupported");
+        assert!(out.findings[0].message.contains("macOS"));
+        return;
+    }
+    assert_eq!(out.exit_code, 1, "{out:?}");
+    for (i, line, why) in [
+        (0, 1, "requires a host from web"),
+        (1, 5, "hover"),
+        (2, 7, "drag"),
+    ] {
+        let row = &out.result["tests"][i];
+        assert!(row["unknown"].as_str().unwrap().contains(why));
+        assert_eq!(out.findings[i].range.as_ref().unwrap().line, line);
+        assert_eq!(row["inputs"], serde_json::json!([]));
+        assert!(row["checkpoint"].is_null());
+    }
+    let (mixed, _) = run("exact test ios --target ios", files);
+    assert_eq!(mixed.exit_code, 2);
+    assert!(mixed.findings[0].message.contains("leave out `--target`"));
+}
+
+#[test]
+fn ios_checks_allow_existing_contract_tests_outside_the_simulator_subset() {
+    let inline = br#"component App:
+  view:
+    text "Title"
+test "settle" on ios
+  clock settle
+"#;
+    let shared = br#"test "shared"
+  clock settle
+test "browser" on web
+  clock settle
+"#;
+    let files: super::Files = &[
+        ("app.contract", inline),
+        ("app.test.contract", shared),
+        (
+            "nav.test.contract",
+            include_bytes!(
+                "../../../contract/cli/tests/fixtures/duo-lab/safe-areas/nav-toolbar.test.contract"
+            ),
+        ),
+    ];
+    for name in ["app.contract", "app.test.contract", "nav.test.contract"] {
+        let (out, _) = run(&format!("exact check ios {name}"), files);
+        assert_eq!(out.exit_code, 0, "{name}: {:?}", out.findings);
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn ios_tests_locate_one_compile_error_for_the_whole_app() {
+    let suite = br#"test "one" on ios
+  back
+test "two" on ios
+  back
+"#;
+    let files: super::Files = &[
+        (
+            "app.contract",
+            b"component App:\n  view:\n    text missingValue\n",
+        ),
+        ("app.test.contract", suite),
+    ];
+    let (out, _) = run("exact test ios --json", files);
+    let errors: Vec<_> = out
+        .findings
+        .iter()
+        .filter(|f| f.message.contains("missingValue"))
+        .collect();
+    assert_eq!(errors.len(), 1, "{out:?}");
+    let range = errors[0].range.as_ref().unwrap();
+    assert_eq!((range.file.as_str(), range.line), ("app.contract", 3));
 }
 
 #[test]
@@ -1137,6 +1228,16 @@ fn widget_attributes_are_checked_by_host_and_named_in_refusals() {
     for host in ["web", "ios", "macos", "android", "linux"] {
         let out = check(host, app);
         assert_eq!(out.exit_code, 0, "{host}: {:?}", out.findings);
+    }
+    for (role, silent) in [("option", true), ("treeitem", false)] {
+        let source = format!(
+            "component App:\n  view:\n    row role=\"{role}\" aria-label=\"Cherry\" aria-posinset=3 aria-setsize=200\n"
+        );
+        let out = check("macos", source.as_bytes());
+        assert_eq!(out.exit_code, 0, "{:?}", out.findings);
+        let warned = |name: &str| out.findings.iter().any(|f| f.message.contains(name));
+        assert_eq!(warned("aria-posinset"), silent, "{role}");
+        assert!(warned("aria-setsize"), "{role}");
     }
     for (role, name, value) in [
         ("listbox", "multiselectable", "false"),

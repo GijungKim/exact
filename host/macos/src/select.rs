@@ -18,6 +18,18 @@ use exact_schema::PropId::{
 };
 use exact_schema::{NodeType, PropId, StyleId};
 
+pub(crate) fn mac_access_sets(plan: &Plan) -> bool {
+    selection::has_role(plan, &["tree", "treeitem"])
+        || selection::native_property(
+            plan,
+            &[
+                PropId::AccessibilityRowCount,
+                PropId::AccessibilityColCount,
+                PropId::AccessibilityRowIndex,
+            ],
+        )
+}
+
 #[derive(Default)]
 struct Requirements {
     hint: bool,
@@ -182,6 +194,7 @@ macro_rules! selection_flags {
                 add("event_streams", !event_streams.is_empty());
                 add("socket_streams", exact_apple_tool::build::streams::sockets(event_streams));
                 let media = self.archive_plan.playback;
+                add("audio_level", media.audio_level);
                 add("audio_reports", media.audio_reports);
                 add("audio_ticks", media.audio_ticks);
                 add("audio_part", media.audio_part);
@@ -226,7 +239,11 @@ selection_flags! {
         reader_place: false [shown] derived(!base.reader_scrolls.is_empty()
             || crate::reader::opens_at_a_place(plan)),
         mac_table: false,
+        mac_meter: true from plan.nodes.iter().any(|node|
+            node.node_type == NodeType::View as u8 && can_have_role(plan, &node, "meter")),
+        mac_access_sets: false [hint] from mac_access_sets(plan),
         list_selection: false [input] from exact_core_plan::lists::uses_selection(plan),
+        list_pins: false [input] from exact_core_plan::lists::uses_pins(plan),
         mac_type_select: false [hint] from selection::native_property(plan, &[PropId::TypeSelect]),
         mac_first_click: true [hint] from exact_core_plan::accepts_first_click(plan),
         mac_key_groups: true [hint] from selection::key_groups(plan),
@@ -234,19 +251,26 @@ selection_flags! {
         font_smoothing: true [shown] from has_style(plan, StyleId::FontSmoothing),
         selection_events: true,
         scroll_drags: true [input] from exact_core_plan::scroll_drags(plan),
+        snap_changes: true [input] from exact_core_plan::snap_changes(plan),
         mac_paragraph_menus: true,
         composition: true [shown] from handles(plan, &[Compositionstart, Compositionend]),
         mac_file_drops: true [shown] derived(base.file_drops),
+        link_drags: true from selection::link_moves(plan),
+        drag_results: true from selection::drag_results(plan),
         paste: true [shown] derived(base.field && handles(plan, &[Paste])),
         paste_html: true [shown] derived(base.field && handles(plan, &[Paste])
             && exact_core_plan::paste_html_required(plan)),
         writing_suggestions: true [hint] from selection::writing_suggestions(plan),
+        vertical_input: true [hint] from exact_core_link::plan_uses_vertical_input(plan),
         field_length: true from selection::field_length(plan),
         field_graphemes: true from selection::field_graphemes(plan),
         range_frames: true from exact_core_plan::uses_range_frame(plan),
         scroll_metrics: true from exact_core_plan::uses_scroll_metrics(plan),
-        swipe_toggles: true from presentation::has_swipe_toggles(plan),
+        swipe_toggles: true [input] from presentation::has_swipe_toggles(plan),
         text_language: true from exact_core_plan::text_language(plan),
+        shared_labels: true from selection::shared_labels(plan),
+        scroll_clip: true from exact_core_plan::scroll_clip_margin(plan),
+        scroll_zoom: true from exact_core_plan::max_zoom(plan),
         box_edges: true from selection::box_edges(plan),
         apple_backdrop: true from exact_core_plan::backdrops::has_backdrops(plan),
         popover_side: true from selection::mac_popover_side(plan),
@@ -276,6 +300,7 @@ selection_flags! {
         app_download: true,
         app_secrets: false,
         app_modules: false from app_modules,
+        mac_view_commands: false,
         lossless_changes: true from exact_core_plan::lossless_changes(plan),
         shared_streams: true from exact_core_plan::shares_streams(plan),
         app_module_views: false from local_views,
@@ -290,7 +315,10 @@ selection_flags! {
         clipboard_writer: true from exact_core_plan::clipboard_writer_required(plan),
         clipboard_html: true from local::writes_clipboard_html(plan),
         header_default: true [hint] from selection::header_default(plan),
+        bar_priority: true [hint] from exact_core_plan::visibility_priority(plan),
         bar_axis: false,
+        bar_placement: false,
+        back_display: false,
         title_segments: true from selection::headers::controls(plan).segments,
         destructive_button: true from exact_core_link::plan_uses_destructive_button(plan),
         button_hints: true [hint] from selection::native_property(plan, &[PropId::AccessibilityHint, PropId::AccessibilityInputLabels, PropId::AccessibilityValue]),
@@ -299,6 +327,7 @@ selection_flags! {
         invokers: true,
         layout_pan: true from presentation::conditional_pan(plan),
         interest: true [input] from selection::native_property(plan, &[PropId::Interestfor]),
+        show_picker: true from exact_core_plan::any_command(plan, |name, _| name == "showPicker"),
         file_picker: true from selection::native(plan, "File"),
         file_cancel: true [hint] from exact_core_plan::file_inputs(plan)
             .any(|id| exact_core_plan::handles(plan, &plan.node(id), Cancel)),
@@ -307,7 +336,7 @@ selection_flags! {
         slider_text: true from exact_core_plan::own_spinbutton(plan)
             || exact_core_plan::needs_slider_text(plan),
         slider_limits: true from exact_core_plan::slider_limits(plan),
-        suggestions: true from exact_core_plan::suggests(plan, exact_core_plan::SuggestionKind::Text),
+        suggestions: true derived(base.slider_marks || base.field_suggestions),
         slider_neutral: true from exact_core_plan::slider_neutral(plan),
         select_push: false,
         bound_path: true derived(base.vectors && (0..plan.nodes.len() as u32)
@@ -318,17 +347,22 @@ selection_flags! {
         color_well: true from exact_core_plan::needs_color_well(plan),
         control_label: true [shown] from selection::control_label(plan),
         select_control: true from exact_core_link::plan_uses_select(plan),
+        search_tokens: false,
         live_options: true from exact_core_plan::select_mounts(plan).next().is_some(),
         switch_control: true from exact_core_plan::needs_switch(plan),
         system_spacing: true from exact_core_plan::needs_system_spacing(plan),
         localized: false from selection::reads_region(plan),
         wall_clock: true from plan.locale.is_some() || selection::reads_wall_clock(plan),
         bundle_version: true from exact_core_plan::host_facts::reads_bundle_version(plan),
+        motion_results: true [input, standard_library] from exact_core_plan::uses_motion_results(plan),
+        motion_transaction: true [standard_library] from exact_core_plan::uses_motion_transaction(plan),
         reveal_results: true [input] from !plan.result_actions().is_empty(),
         text_ranges: true [input] from plan.uses_text_ranges(),
-        share_html: true from exact_core_plan::share_html_required(plan),
+        share_results: true [input] from exact_core_plan::share_results_required(plan),
+        share_html: true from selection::share_html_required(plan),
         share_preview: true from exact_core_plan::share_preview_required(plan),
         root_settings: true from plan.root_settings_required(),
+        restoration_state: true from plan.has_restoration_state(),
         // The scene's entry is for iOS; this host publishes its window itself.
         shared_settings: true derived(base.multi_window && base.archive_plan.root_settings),
         timer_delays: true from selection::timer_delays(plan, config.any_expression),
@@ -337,14 +371,19 @@ selection_flags! {
     swift(plan, config, release, local_views, app_modules) deriving_from base {
         worker_engine: false,
         typography: true => "macosHasTypography" from selection::typography(plan)
+            || has_style(plan, StyleId::WritingMode)
             || exact_core_link::plan_uses_font_typography(plan),
         middle_ellipsis: true => "macosHasMiddleEllipsis" from selection::middle_ellipsis(plan),
         line_room: true from selection::line_room(plan),
+        numerals: true from selection::numerals(plan),
+        vertical_text: true from has_style(plan, StyleId::WritingMode),
         text_box: true from has_style(plan, StyleId::TextBoxTrim),
         text_labels: true from node_has(plan, NodeType::Text, PropId::AccessibilityLabel),
         custom_fonts: true [standard_library] from exact_core_link::plan_uses_custom_fonts(plan),
         font_families: true derived(base.custom_fonts || base.archive_plan.markdown_runs
             || has_style(plan, StyleId::FontFamily)),
+        popover_movement: true derived(base.archive_plan.popover_side
+            || selection::native_property(plan, &[PropId::Popover])),
         native_hints: true,
         native_events: true,
         scene_admission: true [hint] => "macosHasSceneAdmission" from selection::native(plan, "Head")
@@ -357,6 +396,7 @@ selection_flags! {
         visual_effects: true [hint] => "macosHasVisualEffects" from selection::visual_effects(plan),
         swipe_actions: true [hint] from presentation::has_swipe_groups(plan),
         snap: true [hint] => "macosHasSnap" from selection::snap(plan),
+        scroller_style: true [hint] from exact_core_plan::scroller_style(plan),
         scroll_indicators: true => "macosHasScrollIndicators" from selection::scroll_indicators(plan),
         scroll_policy: true [hint] from selection::native_property(plan, &exact_schema::safe_area::SCROLL_PROPERTIES),
         refresh: true [input] from exact_core_link::plan_uses_refresh(plan),
@@ -390,6 +430,8 @@ selection_flags! {
         access_details: true from exact_core_plan::access_details(plan),
         spoken_ranges: true from selection::spoken_ranges(plan),
         stepper: true from exact_core_plan::needs_stepper(plan),
+        slider_marks: true from exact_core_plan::suggests(plan, exact_core_plan::SuggestionKind::Range),
+        field_suggestions: true from exact_core_plan::suggests(plan, exact_core_plan::SuggestionKind::Text),
         range_text: true from exact_core_plan::needs_slider_text(plan),
         own_spinbutton: true from exact_core_plan::own_spinbutton(plan),
         live_regions: true from selection::native_property(plan, &[PropId::AccessibilityLive])
@@ -406,8 +448,10 @@ selection_flags! {
         hidden_title: true => "macosHasHiddenTitle" from config.window.hidden_title,
         window_background: true => "macosHasWindowBackground" from config.window.background.is_some(),
         accessory: true from config.accessory,
+        automatic_activation: true from config.automatic_activation,
         image_data: true,
         source_pictures: true from plan.has_pictures(),
+        live_reads: true from plan.has_live_sources(),
         image_cache_only: true from contract::cache_only_image(plan).is_some(),
         image_edges: true from selection::image_edges(plan),
         symbol_paint: true from has_style(plan, StyleId::SymbolRendering),
@@ -449,10 +493,13 @@ selection_flags! {
             AccessibilityChecked, AccessibilityPressed, AccessibilitySelected,
         ]),
         button_spinner: true from exact_core_plan::button_spinner(plan),
+        section_disclosures: true from presentation::has_section_disclosures(plan),
         disclosures: true from selection::native_property(plan, &[AccessibilityExpanded]),
         vectors: true from selection::native(plan, "Svg"),
         template_icons: true from exact_apple_stamp::vectors::has_templates(plan),
         vector_metrics: true derived(base.vectors && exact_core_plan::native_tables::bound_vector_metrics(plan)),
+        system_backgrounds: true from !config.uniform && !exact_core_link::appkit_system_colours(plan,false).is_empty(),
+        vector_colours: true derived(base.vectors && (!exact_vector::appkit_system_colors(plan).is_empty() || !exact_core_link::appkit_system_colours(plan,true).is_empty())),
         vector_dashes: true derived(base.vectors && exact_vector::has_live_dashes(plan, exact_vector::Catalogue::Appkit)),
         vector_loops: true derived(base.vectors && exact_vector::has_loops(plan, exact_vector::Catalogue::Appkit)),
         transport: true from !plan.fetches.is_empty(),
@@ -472,8 +519,10 @@ selection_flags! {
         selection_actions: true [hint] derived(base.field && selection::selection_actions(plan)),
         dock: true,
         status_items: true,
+        status_panels: true,
         search_menu: true,
-        menu_submenus: true => "macMenuSubmenus" from menu_submenus(plan),
+        menu_submenus: true => "macMenuSubmenus" from menu_popovers(plan, false),
+        menu_palettes: true from role_inside(plan, "menuitemradio", "group"),
         menu_groups: true => "macMenuGroups" from menu_groups(plan),
         menu_alternates: true => "macMenuAlternates",
         menu_only: true => "macosHasMenuOnly",
@@ -517,14 +566,17 @@ selection_flags! {
         menu_language_choice: true derived(base.menu_titles && base.menu_languages && plan.chooses_locale()),
         protocol_handlers: true,
         embedded_routes: false from embeds_routes(plan),
+        mac_file_open: false from !config.viewers.is_empty(),
         multi_window: true [standard_library] => "macosHasMultiWindow" from exact_core_link::plan_uses_open_window(plan)
             || !plan.route_windows.is_empty()
             || plan_uses_window_links(plan)
+            || !config.documents.is_empty()
+            || !config.viewers.is_empty()
             || embeds_routes(plan),
         named_windows: true => "macosHasNamedWindows" from exact_core_plan::native_tables::plan_uses_named_windows(plan),
         host_commands: true [hint, standard_library] derived(base.reveal || base.share || base.open_url
-            || base.archive_plan.mac_text_export || base.archive_plan.document_commands || base.video_seeks || base.video_picture || exact_core_link::plan_closes_window(plan) || exact_core_link::plan_uses_host_commands(plan)),
-        share: true from exact_core_plan::any_command(plan, |name, _| name == "share"),
+            || base.archive_plan.show_picker || base.archive_plan.mac_text_export || base.archive_plan.document_commands || base.video_seeks || base.video_picture || exact_core_link::plan_closes_window(plan) || exact_core_link::plan_uses_host_commands(plan)),
+        share: true from exact_core_plan::share_required(plan),
         open_url: true from exact_core_plan::open_url_required(plan),
         indicator_flash: true from exact_core_plan::any_command(plan, |name, _| name == "flashScrollIndicators"),
         reveal: true from exact_core_link::plan_uses_element_scroll(plan)
@@ -550,9 +602,12 @@ selection_flags! {
         link_titles: true from selection::appkit::titled_links(plan),
         drag_files: true from selection::drag_files(plan),
         drag_links: true from selection::drag_links(plan),
+        private_drags: true from plan.nodes.iter().any(|n| exact_core_plan::native_tables::private_item(plan, &n).is_some()),
         file_drops: true [shown] from plan.bindings.iter()
             .any(|b| b.is_prop(PropId::DropAccept) && b.direct_text(plan).is_some_and(exact_core_plan::file_drop_filter)),
         local_drops: true derived(base.file_drops || selection::local_drops(plan)),
+        module_launch: false,
+        rust_streams: false,
         picked_files: false,
         spring_links: true from selection::native_property(plan, &[PropId::Springload]),
         material: true [hint] => "macosHasMaterial" from exact_core_link::plan_uses_material(plan)
@@ -572,6 +627,7 @@ selection_flags! {
         box_shadow: true [hint] from exact_core_link::plan_uses_box_shadow(plan),
         gradient: true from exact_core_link::plan_uses_gradient(plan),
         text_selection: true from exact_core_plan::uses_text_selection(plan),
+        selectable_articles: true derived(base.text_selection && selection::selectable_articles(plan)),
         paragraph_links: true derived(base.archive_plan.markdown_runs && presentation::uses_paragraph_links(plan, AdmissionHost::AppKit)),
         inline_paragraphs: true derived(base.archive_plan.markdown_runs || selection::inline_paragraphs(plan)),
         inline_pills: true => "macosHasInlinePills" from selection::appkit::inline_pills(plan),
@@ -579,6 +635,7 @@ selection_flags! {
         run_symbol: true from exact_core_plan::symbol_runs(plan),
         transform: true [hint],
         fades: true [hint] from exact_core_link::plan_uses_animations(plan),
+        drag_timelines: false from exact_core_link::plan_uses_drag_timelines(plan),
         press_look: true [hint] from exact_core_link::plan_uses_press_feedback(plan),
         press_cues: true [hint] from selection::press_haptics(plan),
         haptic_commands: true from exact_core_plan::haptic_commands_required(plan),
@@ -594,6 +651,9 @@ selection_flags! {
         reorder: false,
         lifts_selection: false from exact_core_plan::lists::lifts_selections(plan),
         swipes: false => "macosHasSwipes" from handles(plan, &[Swipeleft, Swiperight])
+            || has_style(plan, StyleId::DragTimeline)
+                && exact_core_link::plan_uses_drag_timelines(plan)
+                && !contract::drags::dragged(plan).is_empty()
             || exact_core_plan::native_tables::listeners(plan, Panrelease)
                 .any(|(_, node)| presentation::may_recognize_pan(plan, &node)),
         wheel: true from handles(plan, &[Wheel]),
@@ -629,6 +689,7 @@ selection_flags! {
         held_keys: true,
         key_capture: true from handles(plan, &[Keycapture]),
         list_delete: true from handles(plan, &[Delete]),
+        list_menus: false from exact_core_plan::lists::uses_menu(plan),
         focus_ring_override: true [hint] from config.store || exact_core_plan::uses_focus_ring_override(plan),
         audio: false [hint] from exact_core_plan::native_tables::uses_audio(plan),
         video: true [hint] from exact_core_link::plan_uses_video(plan),
@@ -649,7 +710,7 @@ selection_flags! {
         surface_events: false [shown] from exact_apple_tool::build::hears_surfaces(plan),
         origin: false => "macosUsesOrigin",
         workspace: true from config.workspace.is_some(),
-        document: false from config.document.is_some(),
+        document: false from !config.documents.is_empty(),
         workspace_activation: false,
         styled_measure: true,
         tier2: false from config.uniform || selection::needs_tier2_text(plan),
@@ -743,6 +804,8 @@ pub fn swift_defines(selected: &SelectedPlan) -> Vec<String> {
     let shown = selected.captured.is_some_and(|c| c.shown);
     [
         (shown, "CAPTURED_SHOWN"),
+        (selected.system_backgrounds, "MAC_SYSTEM_BACKGROUNDS"),
+        (selected.vector_colours, "VECTOR_SYSTEM_COLOURS"),
         (selected.vector_dashes, "VECTOR_DASHES"),
         (selected.vector_loops, "VECTOR_LOOPS"),
     ]
@@ -769,6 +832,7 @@ pub fn select_for_plan(plan: &Plan, config: &MacosAppConfig, release: bool) -> S
         release,
         local::has_views(plan),
         local::has_calls(plan),
+        false,
     )
 }
 
@@ -783,6 +847,17 @@ pub(crate) fn embeds_routes(plan: &Plan) -> bool {
 
 pub(crate) fn uses_page_zoom(plan: &Plan) -> bool {
     exact_core_plan::any_command(plan, |name, _| name == exact_core_plan::PAGE_ZOOM_COMMAND)
+}
+
+fn only_blank_links(plan: &Plan) -> bool {
+    use exact_apple_stamp::popovers::last_prop;
+    plan.nodes.iter().all(|node| {
+        last_prop(plan, &node, PropId::Href).is_none()
+            || (!exact_core_plan::handles(plan, &node, EventKind::Press)
+                && last_prop(plan, &node, PropId::Target)
+                    .and_then(|b| selection::literal_string(plan, b.expr))
+                    .is_some_and(|target| target.eq_ignore_ascii_case("_blank")))
+    })
 }
 
 fn handles(plan: &Plan, events: &[EventKind]) -> bool {
@@ -812,29 +887,30 @@ fn can_have_role(plan: &Plan, node: &exact_plan::NodesRow, role: &str) -> bool {
 }
 
 fn menu_groups(plan: &Plan) -> bool {
-    if !selection::has_role(plan, &["group"])
-        || !selection::has_role(plan, &["menu"])
-        || !(selection::menu_commands(plan)
-            || selection::native_property(plan, &[PropId::ContextPopover]))
-    {
+    (selection::menu_commands(plan) || selection::native_property(plan, &[PropId::ContextPopover]))
+        && role_inside(plan, "group", "menu")
+}
+
+fn role_inside(plan: &Plan, child: &str, parent: &str) -> bool {
+    if !selection::has_role(plan, &[child]) || !selection::has_role(plan, &[parent]) {
         return false;
     }
     let mut index = exact_core_plan::ComponentCache::default();
     let mounts = exact_core_plan::Mounts::new(plan, &mut index);
     plan.nodes.iter().any(|node| {
-        can_have_role(plan, &node, "group")
+        can_have_role(plan, &node, child)
             && mounts
                 .ancestors(&node)
                 .into_iter()
-                .any(|id| can_have_role(plan, &plan.node(id), "menu"))
+                .any(|id| can_have_role(plan, &plan.node(id), parent))
     })
 }
 
 // Match literal targets at build time. A computed id can name any mounted menu.
-fn menu_submenus(plan: &Plan) -> bool {
+fn menu_popovers(plan: &Plan, status: bool) -> bool {
     use exact_apple_stamp::popovers::last_prop;
     use PropId::*;
-    if !selection::menu_commands(plan) || !selection::has_role(plan, &["menu"]) {
+    if !status && (!selection::menu_commands(plan) || !selection::has_role(plan, &["menu"])) {
         return false;
     }
     plan.nodes.iter().any(|node| {
@@ -842,7 +918,11 @@ fn menu_submenus(plan: &Plan) -> bool {
         let Some(placement) = prop(MenuPlacement).and_then(|b| b.direct_text(plan)) else {
             return false;
         };
-        if !placement.split_whitespace().any(|word| {
+        if status {
+            if placement.trim() != "status" {
+                return false;
+            }
+        } else if !placement.split_whitespace().any(|word| {
             !matches!(
                 word,
                 "none" | "status" | "dock" | "search" | "separator" | "selection" | "only"
@@ -874,7 +954,13 @@ fn menu_submenus(plan: &Plan) -> bool {
         plan.nodes.iter().any(|candidate| {
             let prop = |id| last_prop(plan, &candidate, id);
             prop(Popover).is_some()
-                && can_have_role(plan, &candidate, "menu")
+                && if status {
+                    !prop(AccessibilityRole)
+                        .and_then(|role| role.direct_text(plan))
+                        .is_some_and(|role| role.eq_ignore_ascii_case("menu"))
+                } else {
+                    can_have_role(plan, &candidate, "menu")
+                }
                 && prop(Id).is_some_and(|b| {
                     b.direct_text(plan)
                         .zip(target.direct_text(plan))
@@ -941,8 +1027,14 @@ pub(crate) fn select_with_modules(
     release: bool,
     local_views: bool,
     app_modules: bool,
+    account: bool,
 ) -> SelectedPlan {
     let mut s = SelectedPlan::from_plan(plan, config, release, local_views, app_modules);
+    // The account view posts a press. Core resolves the window target itself.
+    // AppKit's href handler would send a native event this view cannot take.
+    if account && s.hrefs && s.multi_window && !s.external_links && only_blank_links(plan) {
+        s.hrefs = false;
+    }
     let images = s.archive_plan.images;
     let has_prop = |prop| selection::native_property(plan, &[prop]);
     let context_popover = has_prop(PropId::ContextPopover);
@@ -1078,7 +1170,8 @@ pub(crate) fn select_with_modules(
         piece: piece.to_owned(),
         gestures: s.reorder || s.swipes,
         selection_events: selection_input,
-        host_requires_std: selection_input
+        host_requires_std: s.vertical_text
+            || selection_input
             || needs.standard_library
             || !s.route_dividers.is_empty(),
         mac_store: config.store.then(|| "store.rs".into()),
@@ -1088,6 +1181,7 @@ pub(crate) fn select_with_modules(
             config.store_sources.clone()
         },
         playback: exact_apple_tool::admit::Playback {
+            audio_level: exact_apple_tool::admit::reads_audio_level(plan).unwrap_or(false),
             video_seek: s.video && s.video_seeks,
             part: s.video_part,
             picture: s.video_picture,
@@ -1110,6 +1204,7 @@ pub(crate) fn select_with_modules(
     // Every selected entry must accept a WorkerSession. Companions with
     // direct engine access stay on the ordinary captured session.
     s.worker_engine = config.worker_engine
+        && !s.archive_plan.playback.audio_level
         && release
         && s.scroll
         && !s.no_std
@@ -1142,6 +1237,7 @@ pub(crate) fn select_with_modules(
                 })));
     s.archive_plan.mac_split_resize =
         s.worker_engine && (!s.route_dividers.is_empty() || s.archive_plan.pane_choice);
+    s.archive_plan.mac_view_commands = s.worker_engine && local::has_view_commands(plan);
     s.archive_plan.mac_replacements = s.worker_engine && s.replace_text;
     s.archive_plan.mac_reader = s.worker_engine && s.webview;
     s.archive_plan.worker_haptics = s.worker_engine && s.haptic_commands;
@@ -1170,6 +1266,7 @@ pub(crate) fn select_with_modules(
     s.menu_alternates = s.menus && plan_uses_menu_placement(plan, "alternate");
     s.menu_only = plan_uses_menu_placement(plan, "only");
     s.status_items = s.menus && plan_uses_menu_placement(plan, "status");
+    s.status_panels = s.status_items && s.dialogs && menu_popovers(plan, true);
     s.search_menu = s.menus && s.header_search && plan_uses_menu_placement(plan, "search");
     s.opening_keys = s.worker_engine && (keyboard || can_focus);
     s.navigation_scroll =

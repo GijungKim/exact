@@ -397,17 +397,36 @@ public final class VectorView: UIView {
   }
 
   #if VECTOR_MOTION
-    /// Follow the outline that the layer of a shape now has, or that it hides.
+    /// Follow the outline that the layer of a shape now has.
     private func reshape(_ node: Int, _ layer: CAShapeLayer, _ outline: CGPath?, closed: Bool) {
       var outline = outline
       if let shape = record.nodes[node].shape, record.nodes[node].dashed, let path = layer.path {
-        outline = layer.redash(shape, along: path) ? outline?.enlarged : nil
+        layer.redash(shape, along: path)
+        outline = outline?.enlarged
       }
       guard let timing = record.nodes[node].motion[.outline] else { return }
       layer.reshape(from: outlines[node], to: outline, closed: closed, timing, by: animation)
       outlines[node] = outline
     }
   #endif
+
+  public static func paintColour(_ tag: UInt32, _ light: UInt32, _ dark: UInt32) -> UIColor {
+    if tag == 0 { return .label }
+    #if VECTOR_SYSTEM_COLOURS
+      if tag == 2, let colour = systemColour(light) {
+        return UIColor { traits in
+          let base = UITraitCollection(userInterfaceLevel: .base)
+          return colour.resolvedColor(with: UITraitCollection(traitsFrom: [traits, base]))
+        }
+      }
+    #endif
+    return UIColor { traits in
+      let value = traits.userInterfaceStyle == .dark ? dark : light
+      return UIColor(
+        red: CGFloat(value >> 24 & 255) / 255, green: CGFloat(value >> 16 & 255) / 255,
+        blue: CGFloat(value >> 8 & 255) / 255, alpha: CGFloat(value & 255) / 255)
+    }
+  }
 
   /// Set a row's colour (a fill, stroke or `color` bound to state).
   public func setRow(_ index: Int, color: UIColor?) {

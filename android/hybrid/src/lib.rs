@@ -10,6 +10,7 @@ use exact_engine_api::{
     Engine, Event, FailureKind, KeptAnswers, Reply, SafeAreaInsets, ScrollMotion, Verdict, Viewport,
 };
 use exact_loader::Loader;
+use exact_route::loc::is_web_url;
 #[cfg(exact_native)]
 use exact_scene::{FieldHints, Gesture, NativeEvent};
 use exact_scene::{Snapshot, Target};
@@ -82,6 +83,8 @@ pub mod native_views;
 mod page_keyframes;
 #[cfg(all(exact_native, any(exact_page_keyframes, not(target_os = "android"))))]
 pub mod page_motion;
+#[cfg(exact_show_picker)]
+mod pickers;
 #[cfg(exact_video_picture)]
 mod picture;
 #[cfg(all(exact_native, exact_android_placement))]
@@ -459,7 +462,9 @@ impl Session {
         };
         match open(&mut engine, url) {
             // A link or an old reminder can name a page that this version does not have.
-            Err(_) if url.starts_with('/') && url != "/" => open(&mut engine, "/")?,
+            Err(_) if url != "/" && (url.starts_with('/') || is_web_url(url)) => {
+                open(&mut engine, "/")?
+            }
             opened => opened?,
         };
         if let Some(bytes) = saved_nav.filter(|b| !b.is_empty()) {
@@ -595,6 +600,7 @@ impl Session {
                 exact_android_frames,
                 exact_media_seek,
                 exact_canvas_capture,
+                exact_show_picker,
                 exact_motion_transaction,
                 exact_video_picture
             ))]

@@ -100,7 +100,7 @@ final class HostListener {
   #endif
   init(_ host: SessionView, _ path: String) throws {
     self.host = host
-    try sizeOpeningScene(host)
+    if !host.hostStarted { try sizeOpeningScene(host) }
     server = socket(AF_UNIX, SOCK_STREAM, 0)
     guard server >= 0 else { throw NSError(domain: "create listener socket", code: Int(errno)) }
     var address = try listenerAddress(path)
@@ -168,6 +168,10 @@ final class HostListener {
       return
     }
     buffer.append(contentsOf: bytes.prefix(count))
+    if argument("--host-socket") == nil, argument("--edit-socket") != nil {
+      receiveEdit()
+      return
+    }
     guard buffer.count <= 2_097_152 else {
       disconnect()
       return
@@ -179,6 +183,40 @@ final class HostListener {
     settled { [self] in
       guard connection == receivedOn else { return }
       act(record)
+    }
+  }
+  // The interactive socket accepts one length-prefixed plan per connection.
+  // It never dispatches the automation commands of a verification session.
+  private func receiveEdit() {
+    guard buffer.count >= 4 else { return }
+    let length = buffer.prefix(4).reduce(0) { ($0 << 8) | Int($1) }
+    guard length > 0, length <= 2_097_152, buffer.count <= length + 4 else {
+      disconnect()
+      return
+    }
+    guard buffer.count == length + 4 else { return }
+    let receivedOn = connection
+    // Keep reading so EOF invalidates the request during either wait.
+    settled { [self] in
+      guard connection == receivedOn else { return }
+      let accepted = buffer.dropFirst(4).withUnsafeBytes { bytes in
+        exact_host_edit(host.session, bytes.bindMemory(to: UInt8.self).baseAddress, bytes.count)
+      }
+      guard accepted else {
+        send(["applied": false])
+        return disconnect()
+      }
+      let frame = OpenPresentation()
+      host.takeOpening(frame)
+      settled { [self] in
+        guard connection == receivedOn else { return }
+        if case .presented? = frame.end {
+          send(["applied": true])
+        } else {
+          send(["applied": false])
+        }
+        disconnect()
+      }
     }
   }
   func disconnect() {
@@ -671,22 +709,23 @@ final class HostListener {
       } else if let target = action["inputTarget"] as? String, action.keys.contains("scroll") {
         // Move UIKit's scroll view and flush the offset captured by its delegate.
         guard let node = action["scroll"] as? NSNumber else {
-          rejectInput("scroll", target, "use the test id of a mounted scroll view", missing: true)
-          return
+          return rejectInput(
+            "scroll", target, "use the test id of a mounted scroll view", missing: true)
         }
         let drag = action["drag"] as? Double
         guard let scroll = host.views[node.uint32Value] as? UIScrollView,
           drag == nil || !(scroll is UITextView)
         else {
-          rejectWrongKind("scroll", target, "use the test id of a scroll view")
-          return
+          return rejectWrongKind("scroll", target, "use the test id of a scroll view")
         }
         guard scroll.isScrollEnabled, scroll.isUserInteractionEnabled, admitsPoint(scroll) else {
-          rejectInput("scroll", target, "enable and reveal the scroll view")
-          return
+          return rejectInput("scroll", target, "enable and reveal the scroll view")
         }
         let at = mainAxis(scroll)
         if let by = drag {
+          if let horizontal = action["horizontal"] as? Bool, horizontal != at.across {
+            return rejectInput("scroll", target, "drag along the scroll view's main axis")
+          }
           guard host.wake.live, let window = host.window, let centre = visibleCentre(scroll) else {
             return rejectInput("scroll", target, "open with --live and reveal the scroll view")
           }
@@ -723,14 +762,13 @@ final class HostListener {
           if let label = root as? UILabel { label.text = "platform text sentinel" }
         }
         #if ALERTS
-          if let labels = host.dialogues.texts(node.uint32Value) {
-            tree = labels
-          } else {
-            tree = try host.observedTexts(node.uint32Value, action["testId"] as? String)
-          }
+          let labels = host.dialogues.texts(node.uint32Value)
         #else
-          tree = try host.observedTexts(node.uint32Value, action["testId"] as? String)
+          let labels: [String]? = nil
         #endif
+        tree = try labels ?? host.observedTexts(node.uint32Value, action["testId"] as? String)
+        // A visible blank label has a value. A missing target returns no strings.
+        if tree.isEmpty, root is UILabel { tree = [""] }
         if seed == "scene-texts" {
           shown = host.snapshot!.subtree([node.uint32Value]).map { id in
             if let field = host.views[id] as? ObservedEditor, host.hidesCapturedText(field) {

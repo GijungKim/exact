@@ -1,5 +1,12 @@
 import UIKit
 
+@MainActor func dateConfiguration(_ title: String?) -> UIButton.Configuration {
+  var face = UIButton.Configuration.gray()
+  face.title = title
+  face.image = title == nil ? UIImage(systemName: "calendar") : nil
+  return face
+}
+
 /// Keep an empty field distinct from the month the calendar opens on.
 final class SceneDatePicker: ScenePickerButton, UICalendarSelectionSingleDateDelegate,
   UIPopoverPresentationControllerDelegate
@@ -37,10 +44,7 @@ final class SceneDatePicker: ScenePickerButton, UICalendarSelectionSingleDateDel
       configuration = .plain()
       return
     }
-    var face = UIButton.Configuration.gray()
-    face.title = title
-    face.image = value.valid ? nil : UIImage(systemName: "calendar")
-    configuration = face
+    configuration = dateConfiguration(title)
   }
 
   override func traitCollectionDidChange(_ previous: UITraitCollection?) {
@@ -82,7 +86,9 @@ final class SceneDatePicker: ScenePickerButton, UICalendarSelectionSingleDateDel
     let delegate = dateSuggestions(self, days, input.target.node, value)
     let choice = UICalendarSelectionSingleDate(delegate: delegate ?? self)
     days.selectionBehavior = choice
-    choice.selectedDate = value.valid ? components : nil
+    if value.dayStep == 1 || value.selectedDay(components) != nil {
+      choice.selectedDate = value.valid ? components : nil
+    }
     let panel = UIViewController()
     panel.view = days
     panel.modalPresentationStyle = .popover
@@ -115,6 +121,13 @@ final class SceneDatePicker: ScenePickerButton, UICalendarSelectionSingleDateDel
     target = nil
     selection = nil
     if panel?.presentingViewController != nil { panel?.dismiss(animated: true) }
+  }
+
+  func dateSelection(_ selection: UICalendarSelectionSingleDate, canSelectDate day: DateComponents?)
+    -> Bool
+  {
+    guard let day, let value else { return false }
+    return value.selectedDay(day) != nil
   }
 
   func dateSelection(_ selection: UICalendarSelectionSingleDate, didSelectDate day: DateComponents?)

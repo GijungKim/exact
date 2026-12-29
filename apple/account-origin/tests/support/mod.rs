@@ -131,10 +131,13 @@ impl World {
     /// window at `/notes/other`.
     pub fn with_another_window() -> Self {
         let action = "  action another:\n    openWindow(\"/notes/other\")\n";
-        let button = "        button \"Another\" press=another testId=\"another\"\n";
+        let controls = r#"        button "Another" press=another testId="another"
+        link href="/notes/42" target="_blank" testId="note-link":
+          text "Open note"
+"#;
         let added = [
             ("  action home:\n", action),
-            ("        button \"Sign out\"", button),
+            ("        button \"Sign out\"", controls),
         ];
         Self::local().with(true, &added)
     }
@@ -151,7 +154,10 @@ impl World {
     }
 
     fn compiled(local: bool, access_ttl: Option<Duration>) -> Self {
-        let first = idp(0, access_ttl);
+        Self::with_provider(local, idp(0, access_ttl))
+    }
+
+    pub fn with_provider(local: bool, first: TestIdp) -> Self {
         let port = first.issuer().rsplit(':').next().unwrap().parse().unwrap();
         Self {
             port,
@@ -450,9 +456,19 @@ fn agent() -> ureq::Agent {
 
 impl Carrier for Loopback {
     fn authorize(&self, url: &str, callback: &str, done: SheetDone) {
-        assert_eq!(callback, "com.exact.notebookauth:/oauth");
         self.sheets.fetch_add(1, SeqCst);
         let pick = self.pick.lock().unwrap().clone();
+        if callback.is_empty() {
+            assert!(url.ends_with("/oauth/token"));
+            if pick.is_empty() {
+                return done(SheetEnd::Cancelled, String::new());
+            }
+            return done(
+                SheetEnd::Callback,
+                format!("{pick}\0{}", exact_auth_test_idp::PASSWORD),
+            );
+        }
+        assert_eq!(callback, "com.exact.notebookauth:/oauth");
         let url = format!("{url}&account={pick}");
         std::thread::spawn(move || {
             if pick.is_empty() {

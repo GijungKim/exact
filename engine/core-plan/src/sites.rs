@@ -481,7 +481,8 @@ impl Site {
             #[cfg(exact_native)]
             content_sizing: Self::growing_textarea(p, &node),
             #[cfg(exact_native)]
-            selection_change: node.node_type == NodeType::TextInput as u8
+            selection_change: (node.node_type == NodeType::TextInput as u8
+                || Site::SELECTION && node.node_type == NodeType::Text as u8)
                 && handles(p, &node, EventKind::Selectionchange),
             #[cfg(exact_native)]
             composition_start: cfg!(any(not(exact_core_product), exact_composition))
@@ -511,15 +512,14 @@ impl Site {
         }
     }
 
-    /// Only a compiler default can yield to the native column material.
+    /// A pushed page can have no background binding at all. A named scroll
+    /// yields only a fill the compiler supplied.
     #[cfg(exact_native)]
-    pub fn implicit_background(&self, p: &Plan) -> bool {
-        if (p.route_inspectors.is_empty() && p.route_splits.is_empty())
-            || self.declaration == crate::lists::VIEW
-        {
+    pub fn implicit_background(&self, p: &Plan, page: bool) -> bool {
+        if self.declaration == crate::lists::VIEW {
             return false;
         }
-        let mut found = false;
+        let mut found = page;
         for b in node_bindings(p, &p.node(NodesId(self.declaration))) {
             if b.is_style(StyleId::BackgroundColor) {
                 if b.written {
@@ -692,10 +692,17 @@ pub fn uses_display_corner(p: &Plan) -> bool {
 
 /// Whether a resource reads how the screen is turned.
 pub fn reads_orientation(p: &Plan, r: &exact_plan::ResourcesRow) -> bool {
-    p.str(r.source) == "exactViewport"
-        && ["orientationType", "orientationAngle"]
-            .iter()
-            .any(|field| p.field_index(r.ty, field).is_some())
+    reads_viewport(p, r, &["orientationType", "orientationAngle"])
+}
+
+/// Whether a resource reads which pointers the device has.
+pub fn reads_pointers(p: &Plan, r: &exact_plan::ResourcesRow) -> bool {
+    reads_viewport(p, r, &["pointer", "hover", "anyPointer", "anyHover"])
+}
+
+fn reads_viewport(p: &Plan, r: &exact_plan::ResourcesRow, fields: &[&str]) -> bool {
+    let reads = |field: &&str| p.field_index(r.ty, field).is_some();
+    p.str(r.source) == "exactViewport" && fields.iter().any(reads)
 }
 
 /// Whether this binding can put room between lines that keep their height.
@@ -877,6 +884,15 @@ pub(super) fn form_control(p: &Plan, n: &NodesRow) -> Option<LayoutKind> {
     })
 }
 
+/// The box of a control. Only a date input for one day shows the button that the host measures.
+pub(super) fn control_box(p: &Plan, n: &NodesRow) -> Option<LayoutKind> {
+    let kind = form_control(p, n)?;
+    let days = cfg!(exact_date_metrics)
+        && kind == LayoutKind::Date
+        && node_bindings(p, n).any(|b| b.is_prop(PropId::Multiple));
+    Some(if days { LayoutKind::Dates } else { kind })
+}
+
 fn color_input(p: &Plan, n: &NodesRow) -> bool {
     n.node_type == NodeType::TextInput as u8 && literal_text(p, n, PropId::Type) == Some("color")
 }
@@ -981,6 +997,11 @@ pub fn file_drop_filter(list: &str) -> bool {
 /// File inputs need a document picker on the target host.
 pub fn file_inputs(p: &Plan) -> impl Iterator<Item = NodesId> + '_ {
     controls_of_kind(p, LayoutKind::File)
+}
+
+/// Whether the plan mounts a file input.
+pub fn needs_file_picker(p: &Plan) -> bool {
+    file_inputs(p).next().is_some()
 }
 
 /// Whether the app's `Picked` has `relativePath`. The compiler leaves the field out of an app that
@@ -1101,6 +1122,17 @@ pub fn scroll_drags(p: &Plan) -> bool {
     p.handlers
         .iter()
         .any(|h| matches!(h.event, Scrolldragstart | Scrolldragend))
+}
+
+/// The `markup` of a field that shows Markdown, now or once a bound mode turns it on.
+pub fn markdown_field(p: &Plan, node: &NodesRow) -> Option<exact_plan::BindingsId> {
+    if node.node_type != NodeType::TextInput as u8 {
+        return None;
+    }
+    node.bindings.iter().find(|&id| {
+        let b = p.binding(id);
+        b.is_prop(PropId::Markup) && b.direct_text(p) != Some("none")
+    })
 }
 
 /// Whether an element hears its selection change.
@@ -1246,7 +1278,7 @@ pub(super) fn selected_layout_kind<const LISTS: bool, const ROWS: u32>(
         Some(NodeType::Control) => button(p, n)
             .then_some(LayoutKind::Button)
             .or_else(|| progress(p, n))
-            .or_else(|| form_control(p, n)),
+            .or_else(|| control_box(p, n)),
         Some(NodeType::Pressable) => button_box(p, n).then_some(LayoutKind::ButtonBox),
         Some(NodeType::View) => view_kind(p, n),
         Some(NodeType::TextInput) => form_control(p, n),

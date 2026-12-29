@@ -76,6 +76,15 @@ func measurePlainTextMac(
   }
 }
 
+@inline(__always) private func verticalMetrics<T>(
+  _: T, _: NSAttributedString, _: @autoclosure () -> CTFont, _: CGFloat?, _: Float
+) -> ExactSceneMetrics? { nil }
+
+@inline(__always) private func drawsColumns<T>(_: T) -> Bool { false }
+@inline(__always) private func drawColumns<T>(
+  _: T, _: NSAttributedString, _: CGRect, _: CGContext
+) {}
+
 /// Session-free CoreText measurement helper for `ExactStyledMeasure` (`LLP 1252` D4).
 func measureStyledTextMac(
   _ runs: UnsafePointer<ExactSceneMeasureRun>?, _ count: Int,
@@ -119,6 +128,10 @@ func measureStyledTextMac(
       let content = CFAttributedStringCreate(nil, text as CFString, attrs)! as NSAttributedString
       let label = strutted(
         inLanguage(content, run, arena), font as CTFont, field: p.field != 0)
+      if let metrics = verticalMetrics(p, label, runFont(p.strut), lineHeight, offer) {
+        out.pointee = metrics
+        return
+      }
       let width = fittingWidth(offer, label, p.wrap, &breaks)
       let measured = measureMacLabel(
         text, label, font: font, spacing: run.style.spacing,
@@ -140,6 +153,10 @@ func measureStyledTextMac(
     }
     holdRooms(composed)
     adviseAtoms(composed)
+    if let metrics = verticalMetrics(p, composed, runFont(p.strut), lineHeight, offer) {
+      out.pointee = metrics
+      return
+    }
     let width = fittingWidth(offer, composed, p.wrap, &breaks)
     answer(
       measureAttributedMac(
@@ -691,8 +708,10 @@ final class SceneTextView: MacTextBox, MacTextRaster, MacBorderSurface, MacAcces
   private var boxPaint: LabelPaint?
 
   func resetForRecycle(live: Bool = false) {
+    clearMacCollection()
     let reader = MacParagraph.reader(self)
     reader?.removeFromSuperview()
+    bindMacNumber(self, 0)
     backgroundTransition.reset()
     axHidden = false
     if !axIdentifier.isEmpty { setAccessibilityIdentifier("") }
@@ -777,7 +796,7 @@ final class SceneTextView: MacTextBox, MacTextRaster, MacBorderSurface, MacAcces
       .font: label.font, .foregroundColor: color, .paragraphStyle: style,
     ]
     if label.spacing != 0 { attrs[.kern] = CGFloat(label.spacing) }
-    if macosHasTypography && label.decoration != 0 {
+    if macosHasTypography && label.decoration != 0 && !drawsColumns(label) {
       for (k, v) in macTextDecoration(label.decoration) { attrs[k] = v }
     }
     let content = NSAttributedString(string: label.text, attributes: attrs)
@@ -828,6 +847,7 @@ final class SceneTextView: MacTextBox, MacTextRaster, MacBorderSurface, MacAcces
     guard let label, !label.text.isEmpty, reader == nil || label.runs.hasPills else {
       return clearDisplay()
     }
+    if presentMacNumber(self, label) { return clearDisplay() }
     paintBitmap(drawing, target: trimInk) { scale, space in
       if allowDefer, deferMacScrollText(self) { return nil }
       let ink =
@@ -944,6 +964,13 @@ final class SceneTextView: MacTextBox, MacTextRaster, MacBorderSurface, MacAcces
           ctx?.clip(to: clip)
         }
         return ctx
+      }
+      if drawsColumns(label) {
+        guard let ctx = bitmap(bounds.width) else { return nil }
+        var area = rect
+        area.origin.y = bitmapHeight - rect.maxY
+        drawColumns(label, makeAttributed(label, ink), area, ctx)
+        return ctx.makeImage()
       }
       let ascii =
         boxPaint == nil && label.decoration == 0 && label.runs.joined == nil
@@ -1222,6 +1249,8 @@ class SceneBitmapView: SceneDrawingView {
 // An app with a heading links the concrete overloads.
 @inline(__always) func headingRole<T>(_ role: T) -> T { role }
 @inline(__always) func macHeadingLevel<T>(_: @autoclosure () -> T) -> Int? { nil }
+@inline(__always) func bindMacNumber<T>(_: T, _: UInt32) {}
+@inline(__always) private func presentMacNumber<T, L>(_: T, _: L) -> Bool { false }
 // An app with a labelled text links the concrete overload.
 @inline(__always) func macName<T>(_: @autoclosure () -> T) -> String? { nil }
 // Pills that hear a press link these.

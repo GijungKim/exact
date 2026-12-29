@@ -162,7 +162,7 @@ pub enum Paint {
     },
     /// A value the engine supplies: the index of a [`Row`].
     Row(u16),
-    /// A system colour, which UIKit resolves for the appearance and contrast of the view. One plus
+    /// A system colour, which an Apple host resolves for the appearance and contrast of the view. One plus
     /// the schema's colour role.
     System(u8),
 }
@@ -358,7 +358,7 @@ pub struct Stop {
 /// clip    := target:u16 count:u16 (kind:u8 evenOdd:u8 transform:6f32 geometry)*
 /// gradient := target:u16 radial:u8 stops:u16 matrix:6f32 (offset:f32 opacity:f32 paint)*
 /// flags   := 1 viewBox | 2 slice | 4 label | 8 static clips | 16 gradients | 32 system colours
-///            (8, 16 and 32 UIKit catalogue only)
+///            (8 and 16 UIKit only, 32 UIKit and AppKit)
 /// align   := (0 none | 1 + x + 3y (x, y in 0..3)) | 128 parts of loops (baked catalogues only)
 /// part    := node:u16 nodes:u8 site:u32
 /// node    := parent:u16 (0xffff none) kind:u8 (0 group 1 path 2 ellipse 3 rect)
@@ -717,11 +717,7 @@ fn check_dash_budget_parts(len: f32, count: usize, period: f32, bad: bool) -> Re
 /// Counts the dashes along an outline of `path_length` dash units, whatever its length in user units.
 pub(crate) fn check_dash_count(path_length: f32, dashes: &[f32]) -> Result<(), &'static str> {
     let count = path_length / dashes.iter().sum::<f32>() * dashes.len() as f32;
-    if count <= RUNTIME_MAX_COMPUTED_DASHES as f32 {
-        Ok(())
-    } else {
-        Err(TOO_MANY_DASHES)
-    }
+    (count <= RUNTIME_MAX_COMPUTED_DASHES as f32).then_some(()).ok_or(TOO_MANY_DASHES)
 }
 
 /// Validates dash-array period and total computed dash count before 64x path expansion.

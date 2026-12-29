@@ -22,7 +22,7 @@ class ExactCanvasView(
     private val measurer: TextMeasurer,
     @JvmField internal val images: ImageStore,
     internal val vectors: ExactVectorRenderer,
-    private val themeState: ExactThemeState,
+    internal val themeState: ExactThemeState,
     private val onPress: (Long, Int, Int) -> Unit,
     onScrollReport: (Int, Float) -> Unit,
     private val onGestureCommit: (Long, Int, Int, Int, String) -> Unit,
@@ -535,6 +535,15 @@ class ExactCanvasView(
         if (!primitives.pageFillsWindow) invalidate()
     }
 
+    override fun invalidate() {
+        if (!UNIFORM || !scene.uniform.redraws(this)) super.invalidate()
+    }
+
+    /** Has the window draw this view, though the page is shown without it. */
+    internal fun redraw() = super.invalidate()
+
+    internal fun draws(canvas: Canvas) = onDraw(canvas)
+
     override fun onDraw(canvas: Canvas) {
         // Before `onMotion`, which reads whether a dash still moves: no frame follows the last one.
         if (BOUND_DASHES && vectors.step(scene, SystemClock.uptimeMillis(), android.animation.ValueAnimator.areAnimatorsEnabled())) {
@@ -548,6 +557,7 @@ class ExactCanvasView(
         ) postInvalidateOnAnimation()
         if (TOGGLES && scene.turnToggles(SystemClock.uptimeMillis(), android.animation.ValueAnimator.areAnimatorsEnabled())) postInvalidateOnAnimation()
         if (EXIT_MOTION && scene.exits.step(scene, this)) postInvalidateOnAnimation()
+        if (IMAGE_FADES) scene.stepFades()
         if (SLIDERS) scene.keepThumbs(this)
         val pb = if (ExactPredictiveBack.ENABLED && onlyRoot == 0) predictiveBack else null
         if (STATUS_BAR_STYLE && pb?.inProgress != true) scene.applyStatus(this, primitives)

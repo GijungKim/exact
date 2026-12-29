@@ -176,7 +176,7 @@ A column's page is reference-counted. A capture copies the table of page pointer
 
 **Physics is the stated exception.** A rigid-body solver, in 2D or 3D, owns bodies, contacts and islands outside the world's pages and is not captured in O(pages): exact2's executor serializes and decodes it. The kinematic crate (casts, overlaps, triggers, character controllers) keeps its state in pages. A claim that a world rolls back within a frame is made per capability set, from a benchmark that includes its physics: capture, restore and eight ticks re-simulated.
 
-**Parallelism is explicit, and not in the first version.** A game's tick is one function on one thread, and the web's default has one. When engine passes (hierarchy subtrees, skinning, particles, culling) and a game's explicit bulk operations are split across threads, pages are divided into fixed ranges, each writing its own range and queueing structural commands that are merged in range order, so the result is the same for any thread count, and `prove` checks it. A solver's parallel mode is enabled only after the same proof.
+**Parallelism is explicit.** A game's tick is one function on one thread, and the web's default has one. Only the spatial solver splits its work, where a host asks for it (LLP 1188 D3). When engine passes (hierarchy subtrees, skinning, particles, culling) and a game's explicit bulk operations are split across threads, pages are divided into fixed ranges, each writing its own range and queueing structural commands that are merged in range order, so the result is the same for any thread count, and `prove` checks it. A solver's parallel mode is enabled only after the same proof.
 
 ## 5. The renderer
 
@@ -188,6 +188,13 @@ A column's page is reference-counted. A capture copies the table of page pointer
 - **Merging that needs a pass to read its own depth** (soft particles: 179 MB of reloaded attachments on an iPad Pro, LLP 1172.022.002 F6) is framebuffer fetch on Metal, a qualified native path behind a measured workload, in P3. exact2 already draws translucency in the opaque pass when nothing reads the scene; that is kept.
 - **Reverse depth from the first commit,** with a floating-point depth format, where it buys precision.
 - **Half precision where it is safe:** shading intermediates on devices that qualify; positions, depth and camera matrices stay at full precision.
+- **Native views share one returned frame arena.** A view reserves the bytes its last frame wrote.
+  The renderer keeps up to 256 KiB even at rest. It releases a larger arena when every view last
+  wrote less than a quarter of its capacity, or after eight ticks without a draw that used that
+  much. The grace period lets views draw at different rates. Expiry clears the reservations that
+  kept the arena alive, so resuming a view does not repeat a one-time allocation. The
+  `steady_alloc` tests track the upload allocation with no draws, with a small frame each tick
+  and with a fresh upload every fourth tick.
 - **Geometry in paged arenas by vertex format,** with stable ranges and reuse. A registered triangle list stores 16-bit indices through vertex 65,535 and 32-bit indices above it. The largest index before adding the base vertex determines the width. For either width, `Batch::range(first, count)` counts index elements. Switching between ranges of the same static geometry reuses both buffers without another upload. Only allocation and writes include padding to four bytes. A later write can widen a list. Reserved geometry starts at 32 bits so arrivals keep their offsets. A new device receives registered geometry in full and only the written ranges of reserved geometry.
 - **GPU-driven draws as a tier.** exact2's GPU culling, depth-sorted chunks and indirect draws are kept. Level-of-detail selection moves into the cull pass. Occlusion culling stays per scene. Translucent draws are sorted into indirect runs.
 

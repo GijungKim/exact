@@ -229,9 +229,7 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
         let (action, args, _) = list.change(step, &|_| false);
         let context = list.list.site.context.clone();
         let missing = ActionError::Event(EventError::UnknownTarget(target));
-        Some(self.sampled(now, missing, |s| {
-            s.invoke(action, &args, context, |_, _| Ok(()))
-        }))
+        Some(self.sampled(now, missing, |s| s.invoke_input(action, &args, context)))
     }
 
     /// `None` if `key` is not Delete, and otherwise whether the list has a row to delete.
@@ -258,9 +256,7 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
         let (action, args, reached) = selection.change(step, &self.refusals(selection.list));
         let context = selection.list.site.context.clone();
         let missing = ActionError::Event(EventError::UnknownTarget(list));
-        let changed = self.sampled(now, missing, |s| {
-            s.invoke(action, &args, context, |_, _| Ok(()))
-        });
+        let changed = self.sampled(now, missing, |s| s.invoke_input(action, &args, context));
         Some((changed, reached.filter(|_| key != keys::ALL)))
     }
 
@@ -355,6 +351,63 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
         };
         let list = self.list_selection(list)?;
         Some(RowSelection { list, row })
+    }
+
+    /// The keys that a menu takes when it opens on a row or on the list, in collection order. An
+    /// empty list of keys replaces the ones of an earlier menu.
+    pub(in crate::state) fn menu_snapshot(&self, target: SlotId) -> Option<Value> {
+        let (id, list, rows) = if let Some(list) = self.list(target) {
+            let ListSelection { binding, value, .. } = self.list_selection(list)?;
+            let held = binding.held(&value).unwrap_or_default();
+            let rows = list.selected_positions(held).into_iter().collect();
+            (target, list, rows)
+        } else {
+            let RowSelection { list, row } = self.row_selection(target)?;
+            let wrapper = self.core.layout_output(target)?.parent?;
+            let id = self.core.layout_output(wrapper)?.parent?;
+            let rows = self.selected_with(list.list, row);
+            (id, list.list, rows.unwrap_or_else(|| vec![row]))
+        };
+        let keys = rows.into_iter().map(|i| list.row(i).key.clone()).collect();
+        Some(Value::record(vec![
+            Value::record(vec![Value::list(keys)]),
+            Value::Number(id.slot.into()),
+            Value::Number(id.generation.into()),
+        ]))
+    }
+
+    /// The arm of the rows, if the list is still mounted and takes every captured key.
+    pub(in crate::state) fn menu_arm(&self, snapshot: &Value) -> Option<Value> {
+        let Value::Record(fields) = snapshot else {
+            return None;
+        };
+        let [Value::Record(event), Value::Number(slot), Value::Number(generation)] = &fields[..]
+        else {
+            return None;
+        };
+        let [Value::List(keys)] = &event[..] else {
+            return None;
+        };
+        let list = self.list(SlotId {
+            slot: *slot as u32,
+            generation: *generation as u32,
+        })?;
+        if keys.is_empty() {
+            return None;
+        }
+        let refuses = self.refusals(list);
+        for key in keys.iter() {
+            let at = list.index.borrow().position(&key_identity(key)?)?;
+            if refuses(at) {
+                return None;
+            }
+        }
+        Some(Value::Number(
+            self.plan.regions[list.site.region as usize]
+                .arms
+                .start
+                .into(),
+        ))
     }
 
     /// The rows that move with the row `at`: all the selected ones, if it is one of them.

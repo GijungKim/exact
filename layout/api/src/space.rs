@@ -105,6 +105,8 @@ pub struct ConstraintSpace {
     /// Assigned by the job before interning the root layout question.
     pub layout_root: bool,
     pub new_formatting_context: bool,
+    /// Whether `fixed[1]` became known only after the first widths (`HeightKnown::Late`).
+    pub late_block: bool,
     /// A block measurement can stop when later children cannot change
     /// the leading margin. Its fragment cannot answer a full size query.
     pub leading_margin_only: bool,
@@ -125,7 +127,12 @@ pub struct ConstraintSpace {
 }
 
 impl ConstraintSpace {
-    pub fn intrinsic_input(&self, epoch: Epoch) -> crate::IntrinsicInput {
+    /// Only a question for widths knows of late heights, and hands them on.
+    pub fn intrinsic_input(
+        &self,
+        epoch: Epoch,
+        height_known: crate::HeightKnown,
+    ) -> crate::IntrinsicInput {
         crate::IntrinsicInput {
             writing: self.writing,
             epoch,
@@ -139,6 +146,7 @@ impl ConstraintSpace {
             ignore_inline_bounds: self.ignore_own_bounds[0],
             max_content_only: false,
             fits_nested_table: false,
+            height_known,
         }
     }
 }
@@ -352,6 +360,7 @@ impl PartialEq for ConstraintSpace {
             || self.ignore_own_size != other.ignore_own_size
             || self.ignore_own_bounds != other.ignore_own_bounds
             || self.layout_root != other.layout_root
+            || self.late_block != other.late_block
             || self.writing != other.writing
         {
             return false;
@@ -438,6 +447,7 @@ fn pack_fields(
         | (u64::from(space.new_formatting_context) << 15)
         | (u64::from(space.writing.mode as u8) << 16)
         | (u64::from(space.writing.direction as u8) << 19)
+        | (u64::from(space.late_block) << 21)
         | (space.env.0 << 32);
     SpaceId([
         w0,
@@ -622,6 +632,7 @@ impl SpaceId {
                     Direction::Ltr
                 },
             },
+            late_block: bit(21),
             env: EnvRevision(w0 >> 32),
             ..Default::default()
         }

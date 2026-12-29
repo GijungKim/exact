@@ -27,7 +27,7 @@ pub use identity::{check_secret_owner, SECRET_OWNER};
 pub(crate) use identity::{hybrid_package, normalize_package};
 
 use crate::build::linked_symbols;
-use crate::game::{self, check_platform_needed};
+use crate::game::{self, check_needed, check_platform_needed};
 use crate::native_views::{self, library, protocol};
 use crate::sdk::{run, Sdk};
 use crate::verify::{self, elf, launchable, native_extraction, ApkTools};
@@ -168,7 +168,7 @@ fn check_host_library(
     library: &[u8],
     tools: &dyn HybridTools,
 ) -> Result<()> {
-    check_platform_needed(name, &tools.needed(name, library)?)?;
+    check_needed(name, &tools.needed(name, library)?, &native::PLATFORM)?;
     let exports = tools.exported(name, library)?;
     let mut exports: Vec<_> = verify::export_names(&exports).collect();
     exports.sort_unstable();
@@ -897,11 +897,15 @@ fn verify_folder(
             routes = local::protocol_routes(app)?;
         }
     }
-    let document = protocol::validate(&decoded_plan, &routes)?;
+    let web = match options.app_dir.as_deref() {
+        Some(app) => protocol::web_links(app)?,
+        None => Vec::new(),
+    };
+    let document = protocol::validate(&decoded_plan, &routes, &web)?;
     reject_if!(dex_classes.contains(protocol::DOCUMENT) != document =>
         "Android protocol routes and windows disagree with the document activity in DEX");
     let pushes = native_views::push::used(&decoded_plan);
-    if pushes || !routes.is_empty() {
+    if pushes || !(routes.is_empty() && web.is_empty()) {
         for required in [
             "Java_exact_android_Native_appCreate",
             NATIVE_IN_APP_EXPORT,
@@ -1288,7 +1292,7 @@ fn verify_folder(
         &services,
         payload(KEEP),
     )?;
-    protocol::verify(&host, HYBRID_ACTIVITY, routes, document, pushes)?;
+    protocol::verify(&host, HYBRID_ACTIVITY, &routes, &web, document, pushes)?;
 
     let accounted = sizes.android_library
         + sizes.surface_library

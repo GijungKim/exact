@@ -185,8 +185,14 @@ fn alternate_icons_follow_the_selected_device_families() {
     ] {
         let mut opts = ios_options(ios).unwrap();
         opts.asset_icon = Some("AppIcon".into());
-        opts.alternate_icons.push("Alt".into());
+        assert!(!render_info_plist(&opts).contains("ExactAlternateIcons"));
+        opts.alternate_icons = vec!["Paper".into(), "Alt".into()];
         let xml = render_info_plist(&opts);
+        let roster = "<key>ExactAlternateIcons</key><array><string>Paper</string><string>Alt</string></array>";
+        assert!(xml.contains(roster));
+        // Xcode owns the icon dictionaries when archiving.
+        opts.asset_icon = None;
+        assert!(render_info_plist(&opts).contains(roster));
         assert!(xml.contains("<key>CFBundleIcons</key>"));
         assert_eq!(xml.contains("<key>CFBundleIcons~ipad</key>"), ipad);
         assert_eq!(
@@ -371,4 +377,42 @@ fn manifest_background_tasks_derive_physical_slots_and_leave_plain_apps_unchange
             .with_background_tasks(&m)
             .is_err());
     }
+}
+
+#[test]
+fn shortcuts_keep_explicit_items_and_add_each_destination_once() {
+    let explicit = serde_json::json!({
+        "UIApplicationShortcutItemType": "deck",
+        "UIApplicationShortcutItemTitle": "My Deck",
+        "UIApplicationShortcutItemUserInfo": {"url":"/deck"}
+    });
+    let mut manifest = contract::Manifest::default();
+    manifest.json = serde_json::json!({
+        "host":{"ios":{"infoPlist":{"UIApplicationShortcutItems":[explicit]}}},
+        "shortcuts":[
+            {"name":"Deck","url":"/deck"},
+            {"name":"Long title","short_name":"Review & study","url":"/review",
+             "description":"Today","apple":{"symbol":"book"}},
+            {"name":"Next","url":"/next","description":""},
+            {"name":"Again","url":"/review"}
+        ]
+    });
+    let opts = PlistOptions::minimal("org.example.cards", "Cards")
+        .with_manifest(&manifest)
+        .unwrap();
+    let items = opts.info_keys["UIApplicationShortcutItems"]
+        .as_array()
+        .unwrap();
+    assert_eq!(items.len(), 3);
+    assert_eq!(items[0], explicit);
+    assert_eq!(items[1]["UIApplicationShortcutItemTitle"], "Review & study");
+    assert_eq!(items[1]["UIApplicationShortcutItemSubtitle"], "Today");
+    assert_eq!(items[1]["UIApplicationShortcutItemIconSymbolName"], "book");
+    assert_eq!(items[2]["UIApplicationShortcutItemTitle"], "Next");
+    assert!(items[2].get("UIApplicationShortcutItemSubtitle").is_none());
+    assert_eq!(
+        items[1]["UIApplicationShortcutItemUserInfo"]["url"],
+        "/review"
+    );
+    assert!(render_info_plist(&opts).contains("Review &amp; study"));
 }

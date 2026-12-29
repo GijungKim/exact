@@ -50,22 +50,6 @@ fn is_simple_block(tree: &dyn LayoutTree, node: NodeKey, info: &NodeInfo<'_>) ->
         && tree.text_style(node).properties.is_none()
 }
 
-/// Whether the leaf is an image whose width its style gives, in lengths or percentages of the known
-/// width around it, and whose height its style or that width gives. The caller leaves out ratios. A
-/// percentage of a height is left out too: the height around the image can follow from its own.
-#[cold]
-fn is_image_of_given_width(style: &BoxStyle, source: &dyn MeasureLeaf) -> bool {
-    let px = |v: LengthValue| v.is_nonneg_finite_px();
-    let given = |v: LengthValue| px(v) || v.is_percentage();
-    let limits = |a: usize| [style.min_size[a], style.max_size[a]].into_iter();
-    style.leaf_sizing.is_replaced()
-        && given(style.size[0])
-        && (style.size[1].is_auto() || px(style.size[1]))
-        && limits(0).all(|v| v.is_auto() || given(v))
-        && limits(1).all(|v| v.is_auto() || px(v))
-        && !source.text_can_overflow()
-}
-
 type Source<'a> = Option<&'a Rc<dyn MeasureLeaf>>;
 
 /// What measures the child, a leaf or not, if this path lays it out; `None` if not.
@@ -248,7 +232,7 @@ fn try_answer_cold_block_inner(
                 env: sp.env,
                 percent_basis: sp.percent_basis,
                 max_content_only: true,
-                ..Default::default()
+                ..IntrinsicInput::new(HeightKnown::First)
             };
             let sz = intrinsic::try_answer_cold_block_intrinsic(
                 node,
@@ -275,16 +259,20 @@ fn try_answer_cold_block_inner(
                 if cs.display == Display::None || cs.position == Position::Absolute {
                     continue;
                 }
-                if cs.display != Display::Block
-                    || !cinfo.children.is_empty()
-                    || sidx == shrink_intrinsics.len()
+                // The record names the question by the space the child is laid out in.
+                if sidx == shrink_intrinsics.len()
+                    || cs.uses_ratio()
+                    || cs.size[0].is_intrinsic_keyword()
+                    || cinfo.deps.reads_basis(0, false)
+                    || cinfo.hints.intrinsic_depends_on_block != 0
                     || simple_child(tree, ch, &cinfo, cold).is_none()
                 {
                     return None;
                 }
                 let m = block_margins(cs, None, calc).ok()?;
                 let cm = Metrics::new(cs, &intrinsic_sp, calc).ok()?;
-                let (lo, hi) = if let Some(w) = cm.size[0].filter(|_| !cm.grows[0]) {
+                let given = cm.size[0].filter(|_| !cm.grows[0]);
+                let (lo, hi) = if let Some(w) = given {
                     (w, w)
                 } else if cinfo.has_leaf {
                     let src = tree.leaf_source(ch).flatten()?;
@@ -297,11 +285,23 @@ fn try_answer_cold_block_inner(
                         cold.leaf_memos,
                     )?;
                     (cm.used(0, lmin), cm.used(0, lmax))
+                } else if !cinfo.children.is_empty() || cs.display != Display::Block {
+                    let input = IntrinsicInput {
+                        max_content_only: true,
+                        ..intrinsic_sp.intrinsic_input(cinfo.epoch, HeightKnown::First)
+                    };
+                    let child = ctx.cold_child(ch);
+                    let sizes = cold.kept_widths(ch, U::MAX, true, |cold| {
+                        cold.try_widths(cs.display, input, U::MAX, &child, depth, budget)
+                    })?;
+                    (sizes.min_content, sizes.max_content)
                 } else {
                     let w = cm.used(0, Z);
                     (w, w)
                 };
-                shrink_intrinsics[sidx] = Some(MinMaxSizes {
+                // A container's solver answers with its content's width, which was not asked here.
+                let plain = cs.display == Display::Block && cinfo.children.is_empty();
+                shrink_intrinsics[sidx] = (plain || given.is_none()).then_some(MinMaxSizes {
                     min_content: lo,
                     max_content: hi,
                 });
@@ -497,15 +497,13 @@ fn try_answer_cold_block_inner(
         }
         let stands = keeps_run && reused.is_ok_and(|(_, in_slot)| in_slot);
         let widths = shrink_intrinsics.get(child_idx).copied().flatten();
-        if rec_obs && !(stands && fitted.is_none() && widths.is_none()) {
-            let obs = ColdObs {
-                intrinsic_sizes: widths,
-                ..ColdObs::layout(
-                    (node, Solver::Block, my_serial),
-                    (ch, cs.display.child_solver(), child_run),
-                    child_id,
-                )
-            };
+        let fitted = widths.map(|sizes| (sizes, U::MAX)).or(fitted);
+        if rec_obs && !(stands && fitted.is_none()) {
+            let obs = ColdObs::layout(
+                (node, Solver::Block, my_serial),
+                (ch, cs.display.child_solver(), child_run),
+                child_id,
+            );
             let obs = fitted.map_or(obs, |(sizes, room)| obs.fitted(sizes, room));
             if !stands || !cold.observed(&obs) {
                 cold.record_obs(obs);
@@ -709,7 +707,7 @@ fn fit_width(
     };
     let input = IntrinsicInput {
         max_content_only: widest,
-        ..space.intrinsic_input(info.epoch)
+        ..space.intrinsic_input(info.epoch, HeightKnown::First)
     };
     let mut find = |cold: &mut ColdContext<'_>| {
         let child = ctx.cold_child(ch);

@@ -104,6 +104,7 @@ export const sections: NavSection[] = [
         sectionDescriptions: {
           'use-one-module-in-several-apps': 'Link one module folder from each app of an npm workspace, and reload every app that uses it after a change.',
           'install-a-device-module': 'Add the ready-made camera, contacts, reminders, scanner, speech or storage provider, with the grants and Apple purpose keys each one needs.',
+          'read-a-heart-rate-strap': 'Scan for a Bluetooth LE strap on iOS or Android, collect its measurements during a video and request stored readings.',
           'run-a-command-line-tool': 'Start git, a build or another program from a Linux app, show each line as it is written, write to its input and stop the program with everything it started.',
           'highlight-the-spoken-text': 'Use the UTF-16 range reported by the voice to highlight the text being read aloud and clear the highlight when speech stops.',
           'put-readings-above-a-sentence': 'Show furigana or pinyin over a Japanese or Chinese sentence on the web, reveal the readings word by word and act on a press of one part.',
@@ -298,7 +299,7 @@ export const sections: NavSection[] = [
         route: 'signIn',
         path: '/docs/learn/sign-in',
         source: 'site/pages/sign-in.md',
-        description: 'Sign in with OAuth on iOS or a cookie session on the web, and send a token with a request.',
+        description: 'Sign in through a browser, a password dialog or a web cookie session and send authenticated requests.',
       },
     ],
   },

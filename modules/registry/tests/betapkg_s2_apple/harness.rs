@@ -143,6 +143,7 @@ pub fn runtime_module() -> PathBuf {
                     "ExactAppModules",
                     "ExactSDK",
                     "ExactTemporaryFiles",
+                    "ExactFileSnapshot",
                     "ExactPickedFiles",
                     "../../apple/image-pipeline/ExactAppFiles",
                     "ExactCapturePermission",
@@ -232,6 +233,18 @@ impl Device {
         simctl(&["bootstatus", &device.id, "-b"]).unwrap();
         println!("Simulator {name} ({}) on {SIM_RUNTIME}", device.id);
         device
+    }
+
+    /// Answers the system's question about the photo library for the probes: `grant` or `revoke`.
+    pub fn photo_access(&self, answer: &str) {
+        simctl(&[
+            "privacy",
+            &self.id,
+            answer,
+            "photos",
+            "dev.exact.betapkg.probe",
+        ])
+        .unwrap();
     }
 
     /// Runs `exe` on the device, killed at the probe deadline.
@@ -348,7 +361,7 @@ pub fn run_probe(
                 source,
                 &[
                     ("UIApplication.shared.applicationState == .active", "false"),
-                    ("UIPasteboard.general.setItems", "self.setItems"),
+                    ("board.setItems", "self.setItems"),
                 ],
             ),
         )
@@ -382,7 +395,12 @@ pub fn run_probe(
     args.push("-lExactModules".into());
     if matches!(
         probe.name,
-        "media-audio" | "media-video" | "notifications" | "photos" | "photo-provider"
+        "media-audio"
+            | "media-video"
+            | "notifications"
+            | "photos"
+            | "photo-library"
+            | "photo-provider"
     ) {
         args.push("-lExactAppModules".into());
     }
@@ -425,6 +443,7 @@ const PROBE_INFO_PLIST: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
 <key>CFBundleExecutable</key><string>Probe</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleVersion</key><string>1</string>
+<key>NSPhotoLibraryUsageDescription</key><string>Reads test photos.</string>
 </dict></plist>
 "#;
 

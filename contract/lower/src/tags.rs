@@ -523,6 +523,7 @@ pub fn attr(name: &str) -> Option<AttrTarget> {
         "blur" => Handler("blur"),
         "focusin" => Handler("focusin"),
         "accessibilityfocuschange" => Handler("accessibilityfocuschange"),
+        "-exact-detent-change" => Handler("-exact-detent-change"),
         "truncationchange" => Handler("truncationchange"),
         "focusout" => Handler("focusout"),
         "keydown" => Handler("key"),
@@ -651,6 +652,8 @@ pub fn attr(name: &str) -> Option<AttrTarget> {
         "testId" => Prop(TestId),
         "navigationKey" => Prop(NavigationKey),
         "navigationBack" => Prop(NavigationBack),
+        "-exact-confirm-leave" => Prop(ConfirmLeave),
+        "navigationBackDisplay" => Prop(NavigationBackDisplay),
         "navigationHistory" => Prop(NavigationHistory),
         "navigationPresentation" => Prop(NavigationPresentation),
         "navigationDetent" => Prop(NavigationDetent),
@@ -705,6 +708,7 @@ pub fn attr(name: &str) -> Option<AttrTarget> {
         "retainFocus" => Prop(RetainFocus),
         "focusGuide" => Prop(FocusGuide),
         "-exact-type-select" => Prop(TypeSelect),
+        "-exact-scroller-style" => Prop(ScrollerStyle),
         "-exact-scroll-clip-margin" => Prop(ScrollClipMargin),
         "aria-live" => Prop(AccessibilityLive),
         "aria-busy" => Prop(AccessibilityBusy),
@@ -712,6 +716,7 @@ pub fn attr(name: &str) -> Option<AttrTarget> {
         "autofocus" => Prop(Autofocus),
         "-exact-accessibility-default-focus" => Prop(AccessibilityDefaultFocus),
         "-exact-accessibility-action" => Prop(AccessibilityAction),
+        "-exact-rotor" => Prop(ListRotor),
         "-exact-input-labels" => Prop(AccessibilityInputLabels),
         "-exact-accessibility-activation-point" => Prop(AccessibilityActivationPoint),
         "-exact-accessibility-value" => Prop(AccessibilityValue),
@@ -726,6 +731,7 @@ pub fn attr(name: &str) -> Option<AttrTarget> {
         "-exact-menu-remove" => Prop(MenuRemove),
         "-exact-menu-keys" => Prop(MenuKeys),
         "-exact-return-presses" => Prop(ReturnPresses),
+        "-exact-visibility-priority" => Prop(VisibilityPriority),
         "-exact-bar-axis" => Prop(BarAxis),
         "-exact-button-role" => Prop(ButtonRole),
         "-exact-severity" => Prop(Severity),
@@ -741,6 +747,7 @@ pub fn attr(name: &str) -> Option<AttrTarget> {
         // HTML's attribute is `inputmode`; the kernel's prop keeps the DOM
         // property's spelling, as the schema does for every prop.
         "inputmode" => Prop(InputMode),
+        "-exact-keyboard-context" => Prop(KeyboardContext),
         "-exact-keyboard-accessory" => Prop(KeyboardAccessory),
         "enterkeyhint" => Prop(EnterKeyHint),
         "autocomplete" => Prop(Autocomplete),
@@ -759,6 +766,7 @@ pub fn attr(name: &str) -> Option<AttrTarget> {
         // `env(safe-area-inset-*)` lengths carry the insets.
         "viewport-fit" => Prop(ViewportFit),
         "tab-bar-minimize" => Prop(TabBarMinimize),
+        "tabPlacement" => Prop(TabPlacement),
         // The status bar's text over this node's screen, from state (LLP 1105).
         "-exact-defer-system-gestures" => Prop(DeferredGestureEdges),
         "status-bar-style" => Prop(StatusBarStyle),
@@ -785,6 +793,7 @@ pub fn attr(name: &str) -> Option<AttrTarget> {
         // transcript), CSS Scroll Snap 2's container-level `scroll-start`.
         "scroll-start" => Prop(ScrollStart),
         "-exact-max-zoom" => Prop(MaxZoom),
+        "fadeDuration" => Prop(FadeDuration),
         // @ref LLP 1145 D4 — how far ahead a virtualized list's edges fire.
         "reach-margin" => Prop(ReachMargin),
         // @ref LLP 1010 §6.11 — the rows a virtualized list keeps mounted.

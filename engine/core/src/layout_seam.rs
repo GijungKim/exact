@@ -52,7 +52,7 @@ mod shift;
 mod text_limit;
 pub use driver::{
     DriverStats, LayoutDelta, LayoutDriver, LayoutDriverFactory, LayoutFlush, LayoutInterior,
-    LayoutRefusalKey, LayoutRetirement, OwnerBlock, ScrollBounds,
+    LayoutRefusalKey, LayoutRetirement, OwnerBlock, ScrollBounds, BASELINE_NOT_KNOWN,
 };
 pub use session::SessionInputs;
 #[cfg(exact_tier2_text)]
@@ -403,7 +403,7 @@ pub(crate) struct LayoutRow {
     atoms: Option<alloc::rc::Rc<AtomSource>>,
     formatted_time: bool,
     reads_body: bool,
-    /// Flips when the scroll spacing of a snap port, snap area or document changes.
+    /// Flips when button captions change direction or scroll spacing changes.
     #[cfg(exact_native)]
     respaced: bool,
     /// Moves on with each change of [`ComputedStyle::line_inks`].
@@ -935,11 +935,10 @@ impl LayoutSeam {
         j: &mut TxnJournal,
         driver: &mut Option<Box<dyn LayoutDriver>>,
     ) -> Result<(), CoreFault> {
-        if let Some(row) = self
-            .rows
-            .get_mut(id)
-            .filter(|r| r.kind.is_text() && r.text != *text)
-        {
+        if let Some(row) = self.rows.get_mut(id).filter(|r| {
+            (r.kind.is_text() || cfg!(exact_date_metrics) && r.kind == LayoutKind::Date)
+                && r.text != *text
+        }) {
             j.before_layout_text(id, &row.text)?;
             row.text = text.clone();
             if let Some(d) = driver.as_mut() {

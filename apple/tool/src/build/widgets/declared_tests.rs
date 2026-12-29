@@ -331,6 +331,18 @@ func widgetFolder() -> URL? { folder }
     precondition(intent.choices[1].1 == nil)
     try Data("[]".utf8).write(to: file)
     precondition(intent.choices[1].1 == "a")
+    let names = #"[{"id":"\u00e9","title":"Rennes","description":"Bretagne","within":"fr"},{"id":"e\u0301","title":"Lyon","description":"Rhône","within":"fr"}]"#
+    try Data(names.utf8).write(to: file)
+    let request = ["e\u{301}", "missing", "é", "e\u{301}"]
+    precondition(Row_city.chosen([]).isEmpty)
+    precondition(Row_city.chosen([request[0]]).map(\.title) == ["Lyon"])
+    precondition(Row_city.chosen(["missing"]).map(\.title) == ["City"])
+    precondition(Row_city.offered("lyon", within: "fr").map(\.title) == ["Lyon"])
+    let chosen = try await Rows_city().entities(for: request)
+    precondition(chosen.map { Data($0.id.utf8) } == request.map { Data($0.utf8) })
+    precondition(chosen.map(\.title) == ["Lyon", "City", "Rennes", "Lyon"])
+    precondition(Row_city.offered("RHONE", within: "fr").map(\.title) == ["Lyon"])
+    precondition(Row_city.offered("RHONE", within: "it").isEmpty)
     print("passed")
   }
 }
@@ -380,7 +392,7 @@ const CARD: &str = r##"component Card
         text "One two three four five six" width=60 font-size=10 line-height=12px
         row width=0
           text "One two" font-size=10 line-height=12px
-        link "Open" href="/kettles/1?from=widget" font-size=10 line-height=12px
+        link "Open" href="/-exact-press/1?from=widget" font-size=10 line-height=12px
         row gap=4
           image "symbol:sf/train" width=20 height=10 color="#ff0000"
           image "assets/kettle.png" width=20 height=10 object-fit="cover" alt="A kettle"
@@ -407,7 +419,8 @@ component FastActivity
       text "m"
     view slot="expanded"
       view slot="leading"
-        text "l"
+        button name="stop" value=(note ?? "none") font-size=10 line-height=12px
+          text "Stop"
       view slot="trailing"
         text "t"
       view slot="center"
@@ -430,7 +443,7 @@ fn card() -> (tempfile::TempDir, Entries) {
                 "title": "Note", "values": [{"value": "off", "title": "None"},
                     {"value": "°C", "title": "Unit"}]}]}}],
         "live_activities": [{"kind": "fast", "component": "FastActivity", "state": "Fast",
-            "preview": {"left": 3, "note": null}}]
+            "press": "answer", "preview": {"left": 3, "note": null}}]
     });
     fs::write(app.path().join("app.contract"), CARD).unwrap();
     fs::write(app.path().join("app.json"), manifest.to_string()).unwrap();
@@ -593,7 +606,7 @@ import UIKit
     var intent = Choices_card()
     intent.choice_note = .v_c2_b0C
     draw("card", nil, nil, WidgetSelection(intent.choices))
-    for place in [0, 1, 2, 7] { draw("fast", #"{"note":"Eat","left":1}"#, place) }
+    for place in [0, 1, 2, 4, 7] { draw("fast", #"{"note":"Eat","left":1}"#, place) }
     draw("fast", #"{"left":1}"#, 0)
   }
   static func draw(
@@ -617,6 +630,7 @@ import UIKit
           line += " \(text.text) \(Int(font.size))/\(font.weight) \(light)"
         }
         if let link = item.link { line += " opens \(link)" }
+        if let press = item.target.press { line += " presses \(press.name) with \(press.value)" }
         if let picture = item.picture {
           let light = String(picture.style?.light ?? 0, radix: 16)
           line += " \(picture.symbol ? "symbol" : "picture") \(picture.source) \(light)"
@@ -675,7 +689,7 @@ card 0
 10,79 60x36 One two three four five six 10/0 112233ff
 10,117 0x24
 10,117 20x24 One two 10/0 112233ff
-10,143 140x12 opens exact3:///kettles/1?from=widget
+10,143 140x12 opens exact3:///-exact-press/1?from=widget
 10,143 140x12 Open 10/0 112233ff
 {note}148,2 10x10 ground ffff border 0.0
 10,157 140x17
@@ -698,6 +712,10 @@ fast 2
 0,0 14x12
 0,0 14x12 opens exact3:///fast
 0,0 14x12 1 h 10/0 88ffff
+fast 4
+0,0 23x12
+0,0 23x12 presses stop with Eat
+0,0 23x12 Stop 10/0 0
 fast 7
 0,0 140x12 ground 405060ff border 0.0
 0,0 140x12 b 10/0 0
@@ -730,4 +748,86 @@ component App:
     let selected = crate::build::activities::for_plan(&manifest, &plan, true);
     assert!(!crate::build::images::declared(&selected));
     assert!(digests(app.path(), &selected, &plan).unwrap().is_empty());
+}
+
+#[test]
+fn drawer_widget_cannot_read_placements() {
+    let (app, _) = card();
+    let manifest = contract::Manifest::read(app.path()).unwrap();
+    fs::create_dir(app.path().join("data")).unwrap();
+    fs::write(app.path().join("data/Cargo.toml"), "").unwrap();
+    let plan = contract::compile(
+        r##"type Placement = { family: string }
+type Placed = { readAt: number?, placements: Placement[] }
+component App:
+  resource placed = placedWidgets(kind="card") as shape Placed
+  view:
+    column:
+      text "${placed.placements.length}"
+      canvas surface=rectangle(32, "#d02020") width=32 height=32
+"##,
+    )
+    .unwrap();
+    let action = BuildAction::LinkSimulatorApp;
+    let mut selected = core_product::Selected::of(&action);
+    selected.select_companions(&action, &manifest).unwrap();
+    let error = selected
+        .link_companions(
+            app.path(),
+            &manifest,
+            &plan,
+            &mut String::new(),
+            &mut Vec::new(),
+        )
+        .unwrap_err();
+    assert!(
+        error.to_string().contains(contract::PLACED_ON_IOS),
+        "{error}"
+    );
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+#[ignore = "links both simulator products"]
+fn local_widget_writers() -> Result<()> {
+    let tmp = tempfile::tempdir().unwrap();
+    let app = tmp.path();
+    let source = app.join("app.contract");
+    let manifest = json!({"app":{"name":"Shelf","id":"org.example.shelf"},
+        "host":{"ios":{"minimumOS":"17.0"}},
+        "widgets":[{"kind":"reading","families":["systemSmall"],"component":"Reading",
+        "props":"Props","refresh":"values","preview":{"title":"empty"}}]});
+    fs::write(app.join("app.json"), manifest.to_string())?;
+    for (name, declarations, view, writer) in [
+        ("local-widget", "type Note = { id: string, title: string, updatedAt: number }\ncollection notes: Note key id origin:\n  order (updatedAt desc)",
+        "list virtualized=true height=384 estimated-item-height=48:\n        for n in notes:\n          text n.title", "_exact_origin_view_widget_values"),
+        ("drawer-widget", "", r##"canvas surface=rectangle(32, "#d02020") width=32 height=32"##, "_exact_session_widget_values"),
+    ] {
+        if declarations.is_empty() {
+            crate::tests::link_directory(crate::root().join("apple/tool/tests/canvas/resident/data"), app.join("data")).map_err(|e| e.to_string())?;
+        }
+        fs::write(&source, format!(r#"type Props = {{ title: string }}
+type Entry = {{ date: number, props: Props }}
+{declarations}
+component App:
+  state label = "First"
+  derive values = [Entry(date=1, props=Props(title=label))]
+  view:
+    column:
+      text label
+      {view}
+component Reading:
+  props:
+    title: string
+  view:
+    text title
+"#))?;
+        let product = build_path(Options::development(true), name, &source, true)?;
+        let map = ledger::product_link_map(&product)?;
+        assert!(
+            ledger::live_symbols(&map)?.contains(&writer.as_bytes()),
+            "{name} lacks {writer}"
+        );
+    }
+    Ok(())
 }

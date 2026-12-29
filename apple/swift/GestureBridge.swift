@@ -25,6 +25,9 @@ private func resizeHeightDrag(_ layer: CALayer, to height: CGFloat, pinnedBottom
   _: some AnyObject, node: UInt32, view: UIView?, active: Bool
 ) {}
 
+@inline(__always) private func gestureEnded<T>(_: T, _: UInt64?) {}
+@inline(__always) private func gestureStarted<T>(_: T, _: UInt64, _: UInt32, _: UInt32, _: Bool) {}
+
 private let gestureSessionAssocKey = UnsafeRawPointer(bitPattern: 0x6578_6773)!
 
 @MainActor
@@ -100,6 +103,15 @@ final class GestureSessionHost {
     return bridge.sample(now: CACurrentMediaTime())
   }
 
+  private func handle(for target: UIView) -> ExactGestureBridge? {
+    bridges.values.first { $0.photo === target }
+  }
+
+  static func photo(in host: SessionView, for id: UInt32) -> UIView? {
+    guard let target = host.views[id] else { return nil }
+    return installed(host)?.handle(for: target)?.photo
+  }
+
   // A revision can change the timing alone and go straight to the transform presenter.
   fileprivate static func applyTransform(_ row: ExactSceneTransform, in host: SessionView) -> Bool {
     guard let session = installed(host) else { return false }
@@ -107,8 +119,7 @@ final class GestureSessionHost {
       bridge.applyTiming(row)
       return true
     }
-    guard let view = host.views[row.node],
-      let handle = session.bridges.values.first(where: { $0.photo === view })
+    guard let view = host.views[row.node], let handle = session.handle(for: view)
     else { return false }
     handle.syncPhoto(in: host)
     return true
@@ -116,6 +127,7 @@ final class GestureSessionHost {
 
   func unregister(_ bridge: ExactGestureBridge, replacing: Bool) {
     if bridges[bridge.nodeId] === bridge { bridges.removeValue(forKey: bridge.nodeId) }
+    gestureEnded(self, bridge.nodeId)
     if let raw {
       if replacing {
         exact_gesture_unregister_node(raw, bridge.nodeId)
@@ -242,6 +254,7 @@ final class GestureSessionHost {
 
   func display(at time: Double) {
     setDisplayLink(sampleBridges(time, active: tickReorder(time)))
+    gestureEnded(self, nil)
   }
 
   private func sampleBridges(_ time: Double, active: Bool) -> Bool {
@@ -283,12 +296,18 @@ final class GestureSessionHost {
     }
   }
 
-  func observe(_ id: UInt64, mask: UInt32, values: [(Float, Float)], at time: Double?) {
+  func observe(
+    _ id: UInt64, mask: UInt32, values: [(Float, Float)], at time: Double?, target: UInt32? = nil
+  ) {
     guard let raw else { return }
     for (i, pair) in values.enumerated() where mask & (1 << i) != 0 {
       let active = exact_gesture_observe_style(
         raw, id, UInt32(i), Double(pair.0), Double(pair.1), time ?? 0)
-      if time != nil && active { setDisplayLink(true) }
+      if time != nil && active {
+        let skipped = finishGestureStyle(sessionView, raw, id, UInt32(i))
+        gestureStarted(self, id, UInt32(i), target ?? UInt32(id), skipped)
+        if !skipped { setDisplayLink(true) }
+      }
     }
   }
 
@@ -398,7 +417,7 @@ final class ExactGestureBridge: UIGestureRecognizer, UIGestureRecognizerDelegate
     hostSession.observe(
       nodeId, mask: 3,
       values: [(transform?.tx ?? 0, transform?.ty ?? 0), (transform?.scale ?? 1, 0)],
-      at: now)
+      at: now, target: id)
     sampleAndApply(now: now)
     let size = [Double(clip.width), Double(clip.height), Double(image.width), Double(image.height)]
     guard size != geometry else { return }
@@ -562,7 +581,13 @@ final class ExactGestureBridge: UIGestureRecognizer, UIGestureRecognizerDelegate
   @discardableResult
   fileprivate func sampleAndApply(now: Double) -> Bool {
     guard let pose = sample(now: now) else { return false }
-    if targetDepth == 0 { followDragTimeline(hostSession.sessionView, nodeId, pose.offset) }
+    if targetDepth == 0 {
+      followDragTimeline(hostSession.sessionView, nodeId, pose.offset)
+    } else if let target = visual, let id = UInt32(exactly: target.tag),
+      let host = hostSession.sessionView, host.views[id] === target
+    {
+      followDragTimeline(host, UInt64(id), pose.offset)
+    }
     if targetDepth == 0,
       let (matrix, alpha) = gestureMotionVisual(hostSession.sessionView, nodeId, pose)
     {
@@ -933,3 +958,7 @@ final class ExactHeightDrag: UIPanGestureRecognizer, UIGestureRecognizerDelegate
 @MainActor func applyGestureTransform(_ row: ExactSceneTransform, in host: SessionView) -> Bool {
   GestureSessionHost.applyTransform(row, in: host)
 }
+
+@inline(__always) private func finishGestureStyle<T>(
+  _: T?, _: UnsafeMutableRawPointer, _: UInt64, _: UInt32
+) -> Bool { false }

@@ -16,6 +16,28 @@ fn panel(app: &Path) -> exact_plan::Plan {
 }
 
 #[test]
+fn macos_quit_drains_only_rust_streams_after_session_teardown() {
+    let app = include_str!("../swift/App.swift");
+    let quit = app
+        .split_once("func applicationWillTerminate(")
+        .unwrap()
+        .1
+        .split_once("\n  }")
+        .unwrap()
+        .0;
+    assert!(quit.contains("launchParts.stop()\n    finishMacStreams()"));
+    let mut selected = exact_macos::select::dynamic_dev_selection("14.0");
+    selected.archive_plan.app_modules = true;
+    let links = emit_links(&selected).1;
+    assert!(links.contains("func finishMacStreams() {}"));
+    assert!(!links.contains("ExactMacClosingStreams"));
+    assert!(
+        !include_str!("../../../apple/native-views/NativeProviders.swift")
+            .contains("ExactMacClosingStreams")
+    );
+}
+
+#[test]
 fn seeded_macos_native_view_requires_swift_and_selects_only_its_own_host() {
     let root = tempfile::tempdir().unwrap();
     let app = root.path();
@@ -296,3 +318,69 @@ fn form_controls() -> exact_apple_tool::Result<()> {
 
 #[cfg(target_os = "macos")]
 mod forms;
+
+#[cfg(target_os = "macos")]
+#[test]
+#[ignore = "runs named Undo in two AppKit windows"]
+fn review_undo() -> exact_apple_tool::Result<()> {
+    forms::probe(
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../apple/tool/tests/native_views/review"),
+        &["Review"],
+        &[
+            "modules/review/apple/Registration.swift",
+            "modules/review/macos/Review.swift",
+            "Check.swift",
+        ],
+    )
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+#[ignore = "runs TipKit in an AppKit window"]
+fn inline_tip() -> exact_apple_tool::Result<()> {
+    forms::probe(
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../apps/apple-alerts/inline-tip"),
+        &["InlineTip"],
+        &[
+            "modules/inline-tip/apple/Lesson.swift",
+            "modules/inline-tip/macos/Tip.swift",
+            "Check.swift",
+        ],
+    )
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+#[ignore = "compares the daily goal with SwiftUI gauges in an AppKit window"]
+fn goal_gauge() -> exact_apple_tool::Result<()> {
+    forms::probe(
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../apple/tool/tests/native_views/gauge"),
+        &["GoalGauge"],
+        &[
+            "modules/goal-gauge/apple/GoalGauge.swift",
+            "modules/goal-gauge/macos/Face.swift",
+            "../MacGoal.swift",
+        ],
+    )
+}
+
+#[test]
+fn finder_read_access_does_not_grant_temporary_files() {
+    let app = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/package/books");
+    contract::preflight(&app, Some("macos")).unwrap();
+    let plan = exact_macos::build::compile_app_plan(&app).unwrap().0;
+    let reader = exact_apple_tool::build::native_views::local::macos(&plan, &app).unwrap();
+    assert!(reader.calls && !reader.picked_files);
+    assert!(!reader.can_reuse_host());
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+#[ignore = "compiles the selected Swift reader and opens two coordinated snapshots"]
+fn finder_books_belong_to_the_receiving_session() -> exact_apple_tool::Result<()> {
+    forms::probe(
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/package/books"),
+        &["Book"],
+        &["modules/book/macos/Book.swift", "Probe.swift"],
+    )
+}

@@ -61,8 +61,9 @@ extension CAAnimation {
   // Use the old curve, including overshoot that opacity clamps at presentation.
   func progress(at now: CFTimeInterval) -> Double {
     guard !(self is CASpringAnimation), duration > 0 else { return 1 }
+    // Core Animation resolves a zero begin time when it commits the transaction.
+    if beginTime == 0 || now <= beginTime { return 0 }
     let x = (now - beginTime) / duration
-    if x <= 0 { return 0 }
     guard x < 1, let timingFunction else { return 1 }
     var p = [Float](repeating: 0, count: 2)
     var q = p
@@ -128,7 +129,9 @@ extension CAAnimation {
     self.owner = nil
   }
 
-  func painted(_ target: CALayer, reduced: Bool) {
+  func painted(
+    _ target: CALayer, reduced: Bool, still: Bool = false, observe: (CAAnimation) -> Void = { _ in }
+  ) {
     let shape = target as? CAShapeLayer
     let end = shape == nil ? target.backgroundColor : shape?.fillColor
     defer {
@@ -151,11 +154,12 @@ extension CAAnimation {
         transfer.clock.keyPath = path
         transfer.clock.beginTime =
           target.convertTime(transfer.instant, from: nil) - transfer.elapsed
+        transferMotion(transfer.clock)
         target.add(transfer.clock, forKey: Self.key)
       }
       return
     }
-    guard timing.duration + timing.delay > 0 else {
+    guard !still, timing.duration + timing.delay > 0 else {
       cancel()
       return
     }
@@ -169,7 +173,34 @@ extension CAAnimation {
     let previous = transfer?.clock ?? (owner?.animation(forKey: Self.key) as? CABasicAnimation)
     if let transfer { previous?.beginTime = now - transfer.elapsed }
     let animation = timing.animation(path, from: from, to: to, now: now, replacing: previous)
+    guard animation.duration > 0 else { return cancel() }
     if timing.duration == 0 { animation.beginTime = now }
+    observe(animation)
     target.add(animation, forKey: Self.key)
   }
 }
+
+/// The rows that cross another retained row. A new window, spacers and
+/// corrected estimates preserve the order.
+func crossingRows(
+  _ old: [UInt32], _ next: some Collection<UInt32>, isRow: (UInt32) -> Bool
+) -> Set<UInt32> {
+  guard !old.elementsEqual(next) else { return [] }
+  var rank = [UInt32: Int]()
+  for (index, id) in old.enumerated() where isRow(id) { rank[id] = index }
+  let kept = next.compactMap { id in rank[id].map { (id, $0) } }
+  var moved = Set<UInt32>()
+  var high = -1
+  for (id, index) in kept {
+    if index < high { moved.insert(id) }
+    high = max(high, index)
+  }
+  var low = old.count
+  for (id, index) in kept.reversed() {
+    if index > low { moved.insert(id) }
+    low = min(low, index)
+  }
+  return moved
+}
+
+@inline(__always) private func transferMotion<T>(_: T) {}

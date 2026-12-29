@@ -172,6 +172,7 @@ fn dynamic_recipe_is_isolated_from_per_app_core_products() {
         "exact_arrangement",
         "exact_date_input",
         "exact_multiple_dates",
+        "exact_search_tokens",
         "exact_color_input",
         "exact_wall_clock",
         "exact_page",
@@ -811,17 +812,25 @@ fn bar_menu_reader_only_enters_selected_products() {
         own.config.uikit.bar_menus = enabled;
         own.config.header_default = enabled;
         own.config.bar_axis = enabled;
+        own.config.bar_priority = enabled;
+        own.config.bar_placement = enabled;
+        own.config.back_display = enabled;
         own.config.uikit.leading_titles = !enabled;
         own.config.title_segments = enabled;
+        own.config.uikit.sheet_stops = enabled;
         own.config.uikit.shared_elements = enabled;
         let plan = own.ios_plan(false, ("rust-native", "aarch64-apple-ios", "session"), true);
         let args = core_archive_recipe("out", &plan, Some("links.rs")).unwrap();
         let selected = |flag: &str| args.iter().any(|arg| arg.contains(flag));
         assert_eq!(selected("exact_header_default"), enabled);
         assert_eq!(selected("exact_bar_axis"), enabled);
+        assert_eq!(selected("exact_bar_priority"), enabled);
+        assert_eq!(selected("exact_bar_placement"), enabled);
+        assert_eq!(selected("exact_back_display"), enabled);
         assert_eq!(selected("exact_bar_menus"), enabled);
         assert_eq!(selected("exact_leading_titles"), !enabled);
         assert_eq!(selected("exact_title_segments"), enabled);
+        assert_eq!(selected("exact_sheet_stops"), enabled);
         assert_eq!(selected("exact_shared_elements"), enabled);
     }
 }
@@ -831,17 +840,28 @@ fn only_a_field_with_a_list_links_suggestions() {
     let fixture = include_str!("../../tests/navigation/search_title.contract");
     let dir = tempfile::tempdir().unwrap();
     let date = include_str!("../../tests/date_suggestions.contract");
-    for (source, fields, dates) in [
-        (fixture.to_owned(), true, false),
-        (fixture.replace(" list=\"cities\"", ""), false, false),
-        (date.to_owned(), false, true),
+    let range = r#"component App:
+  view:
+    column:
+      input type="range" list="marks" aria-label="Level"
+      datalist id="marks":
+        option value="0"
+        option value="100"
+"#;
+    for (source, fields, dates, marks) in [
+        (range.to_owned(), false, false, true),
+        (range.replace(r#" list="marks""#, ""), false, false, false),
+        (fixture.to_owned(), true, false, false),
+        (fixture.replace(" list=\"cities\"", ""), false, false, false),
+        (date.to_owned(), false, true, false),
         (
             date.replace(r#" list="days" -exact-list-only=limited"#, ""),
             false,
             false,
+            false,
         ),
     ] {
-        let enabled = fields || dates;
+        let enabled = fields || dates || marks;
         let app = contract::compile(&source).unwrap();
         crate::admit::admit_ios_plan(&app, dir.path(), false).unwrap();
         let session = crate::build::session_archive::SessionArchive::for_plan(&app, false, None);
@@ -869,10 +889,27 @@ fn only_a_field_with_a_list_links_suggestions() {
             ("Suggestions.swift", enabled),
             ("FieldSuggestions.swift", fields),
             ("DateSuggestions.swift", dates),
+            ("SliderMarks.swift", marks),
+            ("SliderTicks.swift", marks),
         ] {
             assert_eq!(sources.iter().any(|p| p.ends_with(file)), linked, "{file}");
         }
     }
+}
+
+#[test]
+fn date_metrics_capture_each_language_that_a_date_can_have() {
+    let file = root().join("semantics/corpus/localized/texts.contract");
+    let source = "component App:\n  view:\n    column lang=\"zh-Hant-x-long-tag\":\n      text t(\"plain\")\n      input type=\"date\" aria-label=\"Day\"\n";
+    let app = contract::compile_path_source(&file, source).unwrap();
+    let mut links = String::new();
+    button_metrics::content(&app).emit(false, &mut Vec::new(), &mut String::new(), &mut links);
+    let mut tags = vec!["", "zh-Hant"];
+    tags.extend(app.locales.iter().map(|table| app.str(table.name)));
+    tags.sort_unstable();
+    assert!(tags.len() > 2);
+    let expected = format!("let dateLanguages = {tags:?}\n");
+    assert!(links.contains(&expected), "{links}");
 }
 
 #[test]
@@ -909,6 +946,15 @@ fn date_picker_selects_the_scene_reader_only_in_products_that_present_dates() {
         let app = contract::compile(&format!("component App:\n  view:\n    {element}\n")).unwrap();
         let mut sources = Vec::new();
         let mut own = Selected::of(&BuildAction::LinkOwn(Own::Core));
+        own.select_app_providers(&app, &serde_json::Value::Null, true).unwrap();
+        assert_eq!(own.config.uikit.date_metrics, day, "{element}");
+        assert_eq!(own.config.uikit.button_metrics, day, "{element}");
+        if day {
+            let mut links = String::new();
+            button_metrics::content(&app).emit(false, &mut sources, &mut String::new(), &mut links);
+            assert!(links.contains("typealias SessionButtonSnapshot = DateMetrics"));
+            assert!(links.contains("let admittedButtons: [ButtonFace: [String]] = [:]"));
+        }
         let hosts = swift_link::select_opt_in_hosts(
             &app,
             dir.path(),
@@ -921,6 +967,8 @@ fn date_picker_selects_the_scene_reader_only_in_products_that_present_dates() {
         .unwrap();
         for (file, linked) in [
             ("DatePicker.swift", day),
+            ("DateMetrics.swift", day),
+            ("TextSizeCategory.swift", day),
             ("MultipleDates.swift", multiple),
             ("PickerButton.swift", button),
             ("TimePicker.swift", time || date_time),
@@ -1161,6 +1209,7 @@ fn standalone_uikit_links_root_settings_only_for_kept_values() {
     };
     for (source, expected) in [
         (size(" persist"), true),
+        (size(" restore"), false),
         (size(""), false),
         (language("setLocale(\"fr\")"), true),
         (language("n = 1"), false),
@@ -1173,7 +1222,12 @@ fn standalone_uikit_links_root_settings_only_for_kept_values() {
             args.iter().any(|a| a.contains("exact_root_settings")),
             expected
         );
-        assert_eq!(archive.uses_no_std(), !expected);
+        let restore = plan.has_restoration_state();
+        assert_eq!(
+            args.iter().any(|a| a.contains("exact_restoration_state")),
+            restore
+        );
+        assert_eq!(archive.uses_no_std(), !expected && !restore);
     }
 }
 

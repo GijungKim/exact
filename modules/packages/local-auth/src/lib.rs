@@ -200,6 +200,15 @@ pub fn schema() -> ModuleSchema {
                         optional: false,
                         doc: "Strongest enrolled biometry that this app can use.".into(),
                     },
+                    FieldDecl {
+                        name: "biometryType".into(),
+                        ty: TypeRef::Named {
+                            name: "BiometryType".into(),
+                        },
+                        optional: true,
+                        doc: "The biometry that `authenticate` asks for, where the system says."
+                            .into(),
+                    },
                 ],
                 doc: "What `authenticate` can ask for.".into(),
             },
@@ -231,6 +240,11 @@ pub fn schema() -> ModuleSchema {
                 name: "BiometricStrength".into(),
                 members: vec!["none".into(), "weak-class2".into(), "strong-class3".into()],
                 doc: "Biometric authentication strength tier.".into(),
+            },
+            EnumDecl {
+                name: "BiometryType".into(),
+                members: vec!["face".into(), "fingerprint".into(), "iris".into()],
+                doc: "What the biometric sensor reads.".into(),
             },
             EnumDecl {
                 name: "LocalAuthMethod".into(),
@@ -316,15 +330,28 @@ pub fn schema() -> ModuleSchema {
                 slice: "core".into(),
                 affinity: ExecutionAffinity::Main,
                 sync_from_owner: false,
-                args: vec![FieldDecl {
-                    name: "reason".into(),
-                    ty: TypeRef::String {
-                        max_bytes: Some(256),
+                args: vec![
+                    FieldDecl {
+                        name: "reason".into(),
+                        ty: TypeRef::String {
+                            max_bytes: Some(256),
+                        },
+                        optional: false,
+                        doc: "Localized prompt message explaining why authentication is requested."
+                            .into(),
                     },
-                    optional: false,
-                    doc: "Localized prompt message explaining why authentication is requested."
-                        .into(),
-                }],
+                    FieldDecl {
+                        name: "secret".into(),
+                        ty: TypeRef::String {
+                            max_bytes: Some(64),
+                        },
+                        optional: true,
+                        doc: "A `secret.keep` name with a presence policy. The prompt checks that \
+                              name's policy, and on success the next `exact:secrets` operation on \
+                              it, within 10 seconds, may use the unlock once (iOS only)."
+                            .into(),
+                    },
+                ],
                 result: TypeRef::Named {
                     name: "LocalAuthResult".into(),
                 },

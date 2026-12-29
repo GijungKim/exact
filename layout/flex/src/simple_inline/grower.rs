@@ -43,13 +43,15 @@ fn adds_up(
         && s.flex_direction.is_column()
         && s.flex_wrap == FlexWrap::Nowrap
         && px(s.gap[1]);
-    // The layout of a text at a given height does not keep the height of its lines.
+    // The layout of a text at a given height, whatever its `display`, does not keep the height of
+    // its lines, nor that of a block whose content overflows upwards the height of the content.
     let block = given
+        && !s.align_content.split_unsafe().1
         && s.display == Display::Block
         && s.block.is_none()
-        && !info.has_text
-        && !info.has_leaf;
+        && !info.has_text;
     (column || block)
+        && !info.has_leaf
         && s.writing.mode == WritingMode::HorizontalTb
         && !s.uses_ratio()
         && px_or_auto(s.min_size[1])
@@ -169,6 +171,31 @@ fn content_height(tree: &dyn LayoutTree, arena: &FragmentArena, id: FragmentId) 
             return None;
         }
         Some(LayoutSum::from_raw(sum).saturate_to_unit().max(vertical(f)))
+    })
+}
+
+/// Whether the records show the content height of each item of `id` that [`content_height`] added up.
+/// The column was laid out at a given height, where an item can do without that of its own content:
+/// a basis in per cent is `content` only in a column without one. What is in the items needs no
+/// look: the record of an item shows its content's height where those inside show theirs.
+pub(super) fn records_heights_inside(
+    tree: &dyn LayoutTree,
+    arena: &FragmentArena,
+    id: FragmentId,
+    cold: &ColdContext<'_>,
+) -> bool {
+    let recorded = |&child: &FragmentId| {
+        let node = arena.with(child, |f| f.node);
+        let s = tree.style(node);
+        let adds = s.flex_grow > 0. && reads_content(s) && in_flow(s);
+        !adds
+            || s.display == Display::None
+            || tree.children(node).is_empty()
+            || cold.records_content_height(node)
+    };
+    arena.with(id, |f| {
+        tree.style(f.node).display == Display::Block
+            || f.children.iter().map(|child| &child.fragment).all(recorded)
     })
 }
 

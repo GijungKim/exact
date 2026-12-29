@@ -115,6 +115,8 @@ pub use host_commands::{
     scroll_delta, EditorCommand, HostCommand, RangeMode, ReplacementSelection, RevealPosition,
     ShareRequest, TextRange, TextReplacement, NO_DOCUMENT_SCROLLER,
 };
+#[cfg(any(exact_geometry_observers, feature = "intersections"))]
+mod content_box;
 #[cfg(exact_live_reads)]
 mod feeds;
 mod input;
@@ -137,6 +139,11 @@ mod native;
 pub mod orientation;
 #[cfg(not(exact_core_no_std))]
 mod origin_hooks;
+#[cfg(all(
+    not(exact_core_no_std),
+    any(exact_point_reads, not(exact_core_product))
+))]
+mod point_reads;
 mod publication;
 mod publish;
 #[cfg(all(
@@ -266,6 +273,15 @@ const QUEUE_BOUND: usize = 16;
 type Scene = Producer;
 #[cfg(not(exact_native))]
 type Scene = publisher::Publisher;
+
+/// A fixed product carries the paragraph mode only with its vertical presenter.
+pub const fn vertical_text_bit(mode: u8) -> u32 {
+    if cfg!(exact_vertical_text) {
+        (mode as u32) << 2
+    } else {
+        0
+    }
+}
 
 /// Whether a product's plan, by its links, can create, remove or move nodes after boot or
 /// change its route: the engine's `EDITS` selection.
@@ -908,6 +924,12 @@ impl<const DATA: bool, const EDITS: bool, const ROUTES: bool, const SELECT: u32>
         self.admitted.set_root_settings(store);
     }
 
+    /// The host chooses the subtitle style before opening its first window.
+    #[cfg(all(target_os = "ios", exact_button_subtitles))]
+    pub fn set_small_subtitle_scaling(&mut self, scales: bool) {
+        self.host.measure.scales = scales;
+    }
+
     /// Install the platform's fitted switch frame before the first open.
     #[cfg(exact_switch_control)]
     pub fn set_switch_size(&mut self, width: f32, height: f32) -> Result<(), &'static str> {
@@ -994,7 +1016,16 @@ impl<const DATA: bool, const EDITS: bool, const ROUTES: bool, const SELECT: u32>
             || (account.is_none() && bytes.is_empty())
             || !has_kept_declared(&self.plan)
         {
-            return self.open_with_seed(url, None);
+            let canonical = self.open_with_seed(url, None)?;
+            // A window may restore a selection even if no resource declares `keep`.
+            #[cfg(all(exact_restoration_state, not(exact_core_no_std)))]
+            if let Some(key) =
+                account.filter(|key| !key.is_empty() && self.plan.has_restoration_state())
+            {
+                self.kept.get_or_insert_with(Default::default).image =
+                    KeptImage::for_account(key.to_owned());
+            }
+            return Ok(canonical);
         }
         // A refused first frame retries without stored answers. An account still
         // needs its own empty image for subsequent writes.
@@ -1012,10 +1043,7 @@ impl<const DATA: bool, const EDITS: bool, const ROUTES: bool, const SELECT: u32>
         };
         // Retain unchanged resources without marking the image dirty at open.
         if let Some(image) = image {
-            self.kept = Some(Box::new(KeptStore {
-                image,
-                ..KeptStore::default()
-            }));
+            self.kept.get_or_insert_with(Default::default).image = image;
         }
         Ok(canonical)
     }
@@ -1050,8 +1078,10 @@ impl<const DATA: bool, const EDITS: bool, const ROUTES: bool, const SELECT: u32>
         // product opens no route and links no route code.
         let routed = ROUTES && self.plan.router.is_some();
         let canonical = match (routed, url) {
-            (true, _) => exact_core_route::canonical_url(&self.plan, Some(url))?,
+            (true, _) => exact_core_route::entry_url(&self.plan, url)?,
             (false, "/") => url.into(),
+            // Without routes, every web address opens the app's one page.
+            (false, _) if exact_location::is_web_url(url) => "/".into(),
             _ => {
                 return Err(Refusal {
                     reason: Reason::UnknownRoute,
@@ -1190,6 +1220,8 @@ impl<const DATA: bool, const EDITS: bool, const ROUTES: bool, const SELECT: u32>
         #[cfg(exact_live_reads)]
         session.show_feeds(self.window_page().hidden, self.window_page().has_focus);
         self.session = Some(session);
+        #[cfg(all(exact_restoration_state, not(exact_core_no_std)))]
+        self.remember_window_defaults();
         #[cfg(all(not(exact_core_no_std), feature = "typed-drag"))]
         {
             self.drag_owner = Some(drag::Owner::default());

@@ -200,13 +200,16 @@ impl Recipe {
         let flags: Vec<_> = cfgs([
             (true, "exact_typography"),
             (true, "exact_native"),
+            (shared || app.button_subtitles, "exact_button_subtitles"),
             (shared || app.button_hints, "exact_advisory"),
             (shared || app.access_options, "exact_access_options"),
+            (shared || app.list_rotors, "exact_list_rotors"),
             (
                 shared || app.accessibility_actions,
                 "exact_accessibility_actions",
             ),
             (shared || app.access_focus, "exact_access_focus"),
+            (shared || app.access_disabled, "exact_access_disabled"),
             (shared || development || app.layout_pan, "exact_layout_pan"),
             (shared || app.press_detail, "exact_press_detail"),
             (shared || app.apple_backdrop, "exact_apple_backdrop"),
@@ -214,20 +217,33 @@ impl Recipe {
             (shared || app.popover_side, "exact_popover_side"),
             (shared || app.popover_anchor, "exact_popover_anchor"),
             (shared || app.background_layers, "exact_background_layers"),
+            (shared && !canvas, "exact_motion_results"),
+            (shared, "exact_motion_transaction"),
+            (shared, "exact_apple_motion"),
             (shared || app.text_language, "exact_text_language"),
             (shared || app.box_edges, "exact_box_edges"),
+            (shared || app.scroll_clip, "exact_scroll_clip"),
+            (shared || app.scroll_zoom, "exact_scroll_zoom"),
             (shared || app.inset_clip, "exact_inset_clip"),
+            (shared, "exact_motion_transaction"),
+            (shared, "exact_apple_motion"),
             (shared || app.text_size_limit, "exact_text_size_limit"),
             (true, "exact_scene_admission"),
             (canvas, "exact_canvas_draw"),
             (canvas, "exact_apple_canvas"),
             (!canvas, "exact_mac_file_drops"),
+            (!canvas, "exact_link_drags"),
+            (!canvas, "exact_drag_results"),
             (!canvas, "exact_tab_images"),
             (!canvas, "exact_vectors"),
             (!canvas, "exact_vector_images"),
             (!canvas, "exact_select_control"),
+            (!canvas, "exact_search_tokens"),
             (!canvas, "exact_show_picker"),
+            (!canvas, "exact_url_results"),
             (!canvas, "exact_live_options"),
+            (!canvas, "exact_shared_labels"),
+            (!canvas || app.keyboard_context, "exact_keyboard_context"),
             (!canvas, "exact_suggestions"),
             (!canvas, "exact_slider_limits"),
             (!canvas, "exact_switch_control"),
@@ -242,11 +258,13 @@ impl Recipe {
             ),
             (shared || app.page, "exact_page"),
             (app.activities, "exact_activities"),
+            (app.widget_values, "exact_widget_values"),
             (!canvas || app.localized, "exact_localized"),
             (self.kind.calls(), "exact_app_calls"),
             (shared || app.markdown, "exact_apple_markdown"),
             (development && canvas, "exact_canvas_measure"),
             (development, IOS_DEVELOPMENT),
+            (app.update_script, "exact_update_script"),
             (app.app_http || self.live, "exact_app_http"),
             (app.app_upload || self.live, "exact_app_upload"),
             (app.app_download || self.live, "exact_app_download"),
@@ -685,6 +703,7 @@ pub(super) fn stamp_with<'a>(
             &host,
             options,
             surfaces,
+            false,
             super::canvas::Host::Resident(kind),
             &plan,
             None,
@@ -757,16 +776,19 @@ pub(super) fn stamp_with<'a>(
         app_fonts,
         &manifest,
     )?
+    .with_handoff(&manifest, plan.publishes_handoff())
+    .map_err(|error| Failure::check(error.message))?
     .with_languages(app, &manifest)
     .map_err(|error| Failure::check(error.message))?
     .with_protocol_routes(exact_module_schema::local::protocol_routes(app)?);
     opts.app_accent = exact_core_link::app_accent(&plan);
+    opts.accent_follows_dial = exact_core_link::accent_follows_dial(&plan);
     opts.start_location = opts.start_location.filter(|_| plan.router.is_some());
     module_pack::compile_host_icons(&manifest, app, "iphonesimulator", &bundle, &mut opts)?;
     let plist = exact_apple_stamp::plist::render_info_plist(&opts);
     fs::write(bundle.join("Info.plist"), &plist)?;
     fs::write(bundle.join("hello.plan"), &bytes)?;
-    super::stage_drag_reads(&bundle, &plan, &map).map_err(Failure::check)?;
+    super::stage_file_reads(&bundle, &plan, &map, None).map_err(Failure::check)?;
     publication::stage_font_stacks(&bundle, &plan)?;
     if kind.draws() {
         fs::write(

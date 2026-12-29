@@ -17,7 +17,7 @@ use alloc::{
     rc::Rc,
 };
 pub(crate) use ask::Asking;
-pub use cold::{gives_height, ColdContext, ColdObs};
+pub use cold::{gives_height, ColdContext, ColdObs, ContentHeight};
 use core::cell::RefCell;
 pub(crate) use runs::{MeasuredBy, Shared};
 pub(crate) use shaping::ShapeStore;
@@ -698,6 +698,8 @@ impl<T: LayoutTree> LayoutJob<T> {
         }
     }
 
+    // Every edit starts here, and the compiler otherwise keeps it out of line.
+    #[inline(always)]
     pub(crate) fn ask(
         &mut self,
         work: &mut Work,

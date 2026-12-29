@@ -1,28 +1,29 @@
 //! Random rows, columns and grids of texts, edited and resized.
+use super::unread_texts::{assert_nothing_unread_shows, FLEX_SOLVERS};
 use super::wrapping_columns::{UNBROKEN, UNEVEN};
 use super::*;
 
 /// Random numbers from a seed (xorshift64*).
-struct Random(u64);
+pub struct Random(u64);
 
 impl Random {
-    fn new(seed: u64) -> Self {
+    pub fn new(seed: u64) -> Self {
         let mut random = Self(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
         for _ in 0..5 {
             random.below(2);
         }
         random
     }
-    fn below(&mut self, end: usize) -> usize {
+    pub fn below(&mut self, end: usize) -> usize {
         self.0 ^= self.0 << 13;
         self.0 ^= self.0 >> 7;
         self.0 ^= self.0 << 17;
         ((self.0.wrapping_mul(0x2545_F491_4F6C_DD1D) >> 20) % end as u64) as usize
     }
-    fn percent(&mut self, chance: usize) -> bool {
+    pub fn percent(&mut self, chance: usize) -> bool {
         self.below(100) < chance
     }
-    fn of<T: Copy>(&mut self, from: &[T]) -> T {
+    pub fn of<T: Copy>(&mut self, from: &[T]) -> T {
         from[self.below(from.len())]
     }
 
@@ -164,6 +165,22 @@ fn random_tree(seed: u64) {
 #[test]
 fn random_trees_are_laid_out_after_edits_as_fresh_ones() {
     (1..=100).for_each(random_tree);
+}
+
+/// Of random pages, no solver reads more of a text than `leaf/unread.rs` names.
+#[test]
+fn random_pages_have_the_same_boxes_where_every_text_is_asked() {
+    let left_out: u32 = (1..=400)
+        .map(|seed| {
+            let mut random = Random::new(seed);
+            let root = random.root();
+            let tree = random.tree(3, &mut 1, &mut vec![]);
+            std::println!("seed {seed}");
+            let flex = FLEX_SOLVERS[seed as usize % 2];
+            assert_nothing_unread_shows(node(root, vec![tree]), flex).unwrap()
+        })
+        .sum();
+    assert!(left_out > 25, "{left_out}");
 }
 
 /// `EXACT_LAYOUT_SEEDS=1000..2000` sets other trees than these.

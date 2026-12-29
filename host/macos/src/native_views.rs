@@ -7,7 +7,9 @@ use std::fmt::Write;
 const NO_ISSUER: &str = "func exact_app_modules_issuer(_: UnsafeMutableRawPointer, _: UInt64, _: UnsafeMutablePointer<Int>) -> UnsafePointer<UInt8>? { nil }\n";
 
 pub(crate) fn emit(selected: &SelectedPlan, header: &mut String, swift: &mut String) {
-    use exact_apple_tool::build::native_views::calls::{notice, HEADER, VIEW_ONLY_ACK};
+    use exact_apple_tool::build::native_views::calls::{
+        notice, FINISH_MAC_STREAMS, HEADER, VIEW_ONLY_ACK,
+    };
     let modules = selected.archive_plan.app_modules;
     if modules && selected.worker_engine {
         header.push_str(&HEADER.replace("exact_app_modules_", "exact_worker_app_modules_"));
@@ -20,6 +22,27 @@ pub(crate) fn emit(selected: &SelectedPlan, header: &mut String, swift: &mut Str
         }
     } else if modules {
         header.push_str(HEADER);
+    }
+    if selected.archive_plan.mac_view_commands {
+        header.push_str("uint64_t exact_worker_app_modules_through(void *, bool);\n");
+        swift.push_str(
+            r#"@MainActor func captureMacViewCommands(_ view: SessionView) {
+  view.pumpAppModules()
+}
+@MainActor func completeMacModuleCommands(_ view: SessionView, _ accepted: Bool) {
+  guard let session = view.session else { return }
+  completeModuleCommands(view, accepted, through: exact_worker_app_modules_through(session, accepted))
+}
+"#,
+        );
+    } else {
+        swift.push_str(
+            r#"@inline(__always) func captureMacViewCommands(_ view: SessionView) {}
+@MainActor func completeMacModuleCommands(_ view: SessionView, _ accepted: Bool) {
+  completeModuleCommands(view, accepted)
+}
+"#,
+        );
     }
     if selected.imports_files() || selected.archive_plan.paste {
         swift_sources!(swift; selected.picked_files => [r#"@_spi(Picker) import ExactAppModules
@@ -66,6 +89,8 @@ struct MacImageOriginal {
 ) -> Bool { false }
 "#];
         controls => [include_str!("../swift/SelectButton.swift")];
+        selected.rust_streams => [FINISH_MAC_STREAMS]
+            else "@inline(__always) func finishMacStreams() {}\n";
         modules => [notice(selected.archive_plan.development)];
         !modules => ["@inline(__always) func activateNativeModules(_ view: SessionView) {}\n",
             if selected.native_views { VIEW_ONLY_ACK } else { "@inline(__always) func completeModuleCommands(_ view: SessionView, _ accepted: Bool) {}\n" }];
