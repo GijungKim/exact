@@ -254,6 +254,7 @@ fn an_adaptive_list_keeps_focus_when_a_detail_opens() {
         );
     let (_, site) = build_site("adaptive-list", &source);
     assert!(site.contains("[data-route-top=false]:not([data-route-list]) *"));
+    assert!(!site.contains(":has(~[data-route-split-empty])"));
     let release = "current=new Set(stack.map";
     assert!(
         !site.contains(release),
@@ -372,6 +373,9 @@ component NotFound
     assert!(out.contains("data-route-split-empty"));
     assert!(out.contains("data-route-list=\"260\" data-route-min=\"600\" data-route-col=\"0\""));
     assert!(out.contains("inset-inline-start:var(--exact-detail-offset,580px)!important"));
+    let detail = r#"[data-route-list="260"][data-route-min="600"][data-route-top=false]~"#;
+    let (css, _) = out.split_once("</style>").unwrap();
+    assert_eq!(css.matches(detail).count(), 1, "one rule for the detail");
     assert!(out.contains("ResizeObserver"));
     assert!(!out.contains("typeof innerWidth==='number'?innerWidth"));
     assert!(out.contains("routeSplits="));
