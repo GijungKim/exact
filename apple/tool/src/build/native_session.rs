@@ -489,6 +489,7 @@ impl Host {
                 (hooks.accessibility_actions, "exact_accessibility_actions"),
                 (selection::access_disabled(plan), "exact_access_disabled"),
                 (hooks.text_size_limit, "exact_text_size_limit"),
+                (selection::grouped_labels(plan), "exact_grouped_labels"),
                 (hooks.text_line_ink, "exact_text_line_ink"),
                 (hooks.vertical_input, "exact_vertical_input"),
                 (hooks.list_rotors, "exact_list_rotors"),
@@ -568,10 +569,14 @@ impl Host {
         hooks.link_popover_sources(files);
         files.swift(selection::modal_panels(plan), "controls/ModalPanels");
         files.swift(hooks.line_room, "fonts/LineRoom");
+        files.swift(selection::grouped_labels(plan), "fonts/GroupedLabel");
         files.swift(selection::rounded_clips(plan), "clip/RoundedClip");
         files.swift(hooks.inset_clip, "clip/InsetClip");
         files.swift(hooks.inset_clip && hooks.button, "clip/ButtonClip");
-        files.swift(hooks.text_size_limit, "text-size/TextSizeCategory");
+        files.swift(
+            hooks.text_size_limit || selection::grouped_labels(plan),
+            "text-size/TextSizeCategory",
+        );
         files.swift(hooks.text_size_limit, "text-size/TextSizeLimit");
         files.swift(hooks.text_line_ink, "fonts/TextLineInk");
         files.swift(hooks.key_releases, "keyboard/KeyRelease");
