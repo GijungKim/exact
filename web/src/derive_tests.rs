@@ -699,9 +699,16 @@ component App:
         let available = !p.hidden && p.count > 0
         let first = p.label < p.code
         let title = p.hidden ? "Hidden" : (display.enabled ? p.label : display.fallback)
+        let hidden = !available && p.count > 0
+        let showCode = !hidden
+        let choose = first && available
+        let pair = available && available
+        let four = pair && pair
+        let eight = four && four
         text title
         text (available ? "Available" : "Sold out")
         text (first ? p.label : p.code)
+        text (showCode && choose && eight ? "Code" : "Price")
 "#,
     )
     .unwrap();
@@ -710,9 +717,9 @@ component App:
         plan.facts.development = development;
         plan.facts.joined.set(true).unwrap();
         plan.facts.derive_cache.set(true);
-        define(&plan, 0).unwrap();
-        define(&plan, 1).unwrap();
-        define(&plan, 2).unwrap();
+        for i in 0..9 {
+            define(&plan, i).unwrap();
+        }
         let script = format!(
             r#"{}{}
 const $work={{derives:{{}}}};
@@ -725,6 +732,10 @@ if(!d1('p',item(1,false))||deriveCache.size!=={expected}+1) process.exit(3);
 if(d2('p',item(1,false))!=="Apple"||d2('p',item(1,true))!=="Hidden") process.exit(4);
 s0=[false,"Closed"];
 if(d2('p',item(1,false))!=="Closed"||deriveCache.size!==2*{expected}+1) process.exit(5);
+if(!d4('p',item(1,false))||d4('p',item(1,true))) process.exit(6);
+if(!d5('p',item(1,false))||d5('p',item(0,false))) process.exit(7);
+if(!d8('p',item(1,false))||d8('p',item(1,true))) process.exit(8);
+if(deriveCache.size!=={expected}*6+3) process.exit(9);
 "#,
             prelude(&plan),
             runtime(false, false, false),

@@ -490,10 +490,14 @@ pub(crate) fn define_used(plan: &Plan, pending: Pending, js: &str) -> Result<(),
 
 // A short scalar expression can cost less than comparing its enclosing list.
 // An ordering can read two long strings unless one operand is numeric.
-fn row_scalar(plan: &Plan, body: &[u8]) -> bool {
+fn row_scalar(plan: &Plan, body: Code, remaining: &mut usize) -> bool {
     use Opcode::*;
     let mut numeric = false;
-    instructions(body).enumerate().all(|(at, i)| {
+    instructions(plan.code(body)).all(|i| {
+        if *remaining == 0 {
+            return false;
+        }
+        *remaining -= 1;
         let i = i.unwrap();
         let cheap = match i.op {
             // A root slot has no instance to register or retire.
@@ -501,10 +505,16 @@ fn row_scalar(plan: &Plan, body: &[u8]) -> bool {
             LoadItem | LoadIndex | Field | Bool | Number | Str | Not | BindLocal | LoadLocal
             | DropLocal | Jump | JumpIfFalse | Return => true,
             Lt | Gt | Le | Ge => numeric,
+            LoadDerive => {
+                let child = &plan.derives[i.args[0] as usize];
+                child.owner.is_some()
+                    && plan.type_(child.ty).kind == TypeKind::Bool
+                    && row_scalar(plan, child.body, remaining)
+            }
             _ => false,
         };
         numeric = matches!(i.op, Number | LoadIndex);
-        at < 64 && cheap
+        cheap
     })
 }
 
@@ -559,7 +569,7 @@ fn define(plan: &Plan, root: u32) -> Result<(), String> {
                 plan.type_(d.ty).kind,
                 TypeKind::Bool | TypeKind::String | TypeKind::Number
             )
-            && row_scalar(plan, plan.code(d.body));
+            && row_scalar(plan, d.body, &mut 64);
         if trivial_tx || scalar {
             if scalar {
                 finite_writes::finish_derive(plan, id, &mut body, true);
