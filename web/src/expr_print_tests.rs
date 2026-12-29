@@ -4,8 +4,8 @@ use super::*;
 fn short_circuit_chains_print_each_operand_once() {
     let mut js = "(start)".to_owned();
     for _ in 0..6 {
-        js = conditional(&format!("(!{js})"), "allow", &js);
         js = conditional(&js, "ready", &js);
+        js = conditional(&format!("(!{js})"), "allow", &js);
     }
     assert_eq!(js.matches("start").count(), 1);
     assert_eq!(js.matches("||").count(), 6);
