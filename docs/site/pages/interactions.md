@@ -1613,6 +1613,57 @@ component Words:
 - `exact test` has no layout. `scroll` is `none` there.
 - Linux and Windows support `exactGeometry` for this reading alone. Declare only `scroll` in the shape and only `visibleKeys` in its port.
 
+### Restore a virtualized list after opening a row
+
+A list under a [pushed screen](navigation.md) stays mounted and keeps its position. A list that an `if` removes starts again at the top. To bring it back to the same row, save the key of the first visible row and the offset within it. The key still names that row when others arrive above it.
+
+```contract
+component Entries:
+  state keys: string[100] = range(24).map(i => `entry-${i + 1}`)
+  state inserted = 0
+  state detail = ""
+  state anchor = ""
+  state within = 0
+  state restoring = false
+
+  action remember(x: number, y: number, e: ScrollEvent):
+    if !restoring:
+      anchor = e.firstVisibleKey ?? ""
+      within = e.firstVisibleOffset
+
+  action openEntry(key: string):
+    detail = key
+
+  action back:
+    let next = inserted + 1
+    inserted = next
+    keys = [`new-${next}`].concat(keys).slice(0, 100)
+    restoring = true
+    detail = ""
+
+  action restore(width: number, height: number):
+    if restoring && height > 0:
+      if keys.includes(anchor):
+        scrollIntoView("entries", anchor, block="start", offset=within, behavior="instant")
+      restoring = false
+
+  view:
+    column:
+      if detail == "":
+        list id="entries" virtualized=true listStyle="none" height=240 estimated-item-height=40 scroll=remember resize=restore:
+          for key in keys key=key:
+            button key height=40 press=openEntry(key)
+      else:
+        text detail
+        button "Back and add a row" press=back
+```
+
+- The new list has a height when `resize` runs, so `restore` can place the row there.
+- While `restoring` is true, a scroll event of the new list does not replace the saved row. The event of `scrollIntoView` itself comes later and saves the same row again.
+- If the saved row is gone, or nobody has scrolled, the list opens at its start.
+- `exact check linux` accepts this example, but on Linux the list opens at its start.
+- `exact check windows` refuses it. On iOS, `resize` has [limits](contract-grammar.md#scrolling-and-layout).
+
 ### Let people swipe a card to delete it
 
 `delete` also works on a card in a page of your own layout. The card keeps its place, its spacing and its corners:
