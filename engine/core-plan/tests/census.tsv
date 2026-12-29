@@ -347,7 +347,7 @@ used	opcode.Unit	933
 used	opcode.Unwrap	939
 used	pool.code	284482
 used	pool.data	834
-used	pool.strings	14699
+used	pool.strings	14698
 used	prop.accessibilityBusy	3
 used	prop.accessibilityChecked	25
 used	prop.accessibilityControls	25
