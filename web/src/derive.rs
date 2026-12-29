@@ -382,6 +382,24 @@ pub(crate) fn define_used(plan: &Plan, pending: Pending, js: &str) -> Result<(),
     Ok(())
 }
 
+// A short predicate can cost less than comparing its enclosing list.
+// An ordering can read two long strings unless one operand is numeric.
+fn row_predicate(body: &[u8]) -> bool {
+    use Opcode::*;
+    let mut numeric = false;
+    instructions(body).enumerate().all(|(at, op)| {
+        let op = op.unwrap().op;
+        let cheap = match op {
+            LoadItem | LoadIndex | Field | Bool | Number | Not | BindLocal | LoadLocal
+            | DropLocal | Jump | JumpIfFalse | Return => true,
+            Lt | Gt | Le | Ge => numeric,
+            _ => false,
+        };
+        numeric = matches!(op, Number | LoadIndex);
+        at < 64 && cheap
+    })
+}
+
 // A body needs only the names of its callees. Queue them in read order so
 // lowering a dependency never nests another cached derive on the Rust stack.
 fn define(plan: &Plan, root: u32) -> Result<(), String> {
@@ -424,7 +442,17 @@ fn define(plan: &Plan, root: u32) -> Result<(), String> {
         let comma = if params.is_empty() { "" } else { "," };
         let mut definition = format!("function d{id}(k{comma}{params}){{");
         definition.push_if(joined && local, "const v=items[0];");
-        if trivial_tx {
+        let predicate = joined
+            && local
+            && !trivial_tx
+            && !plan.facts.development
+            && !plan.facts.test_hooks
+            && plan.type_(d.ty).kind == exact_plan::TypeKind::Bool
+            && row_predicate(plan.code(d.body));
+        if trivial_tx || predicate {
+            if predicate {
+                finite_writes::finish_derive(plan, id, &mut body, true);
+            }
             definition.push_str(&format!("return {body};"));
         } else {
             // A plain row projection reads one value, even in a deeply nested scope.
