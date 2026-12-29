@@ -227,7 +227,7 @@ macro_rules! selection_flags {
 selection_flags! {
     core {
         development: true from !release,
-        images: true derived(base.vectors || selection::native(plan, "Image")
+        images: true derived(base.vectors || base.video_poster || selection::native(plan, "Image")
             || exact_core_plan::atom_faces(plan)),
         worlds: false,
         canvas_capture: false [input, shown, standard_library] from exact_core_plan::uses_canvas_capture(plan),
@@ -718,6 +718,7 @@ selection_flags! {
         video_controls: false derived(base.video && exact_core_link::plan_uses_video_controls(plan)),
         video_seeks: false from (exact_core_link::plan_uses_video(plan) || exact_core_plan::native_tables::uses_audio(plan))
             && exact_core_plan::any_command(plan, |name, _| name == "fastSeek"),
+        video_poster: false [shown] from exact_core_plan::native_tables::video_poster(plan),
         video_part: false [shown] from exact_core_plan::native_tables::video_parts(plan).next().is_some(),
         video_picture: false [shown] from exact_core_link::plan_uses_video(plan)
             && (exact_core_plan::native_tables::drives_picture(plan)
@@ -1210,6 +1211,7 @@ pub(crate) fn select_with_modules(
         playback: exact_apple_tool::admit::Playback {
             audio_level: exact_apple_tool::admit::reads_audio_level(plan).unwrap_or(false),
             video_seek: s.video && s.video_seeks,
+            poster: s.video_poster,
             part: s.video_part,
             picture: s.video_picture,
             video_reports: s.video_reports,
