@@ -1679,7 +1679,9 @@ and grant its root in `app.json`. For iOS, include the `group.` prefix.
 
 On macOS use `host.macos.appGroups`. A `group.` identifier needs a profile
 authorizing the group for each App ID, including for Developer ID distribution.
-For Mac apps without a profile, use your Team ID in place of `group` in
+If `host.macos.widgetBundle` shares a `group.` identifier, build with
+`--unsigned` and sign the widget and app externally with separate profiles.
+To share a group without a profile grant, use your Team ID in place of `group` in
 both strings, such as `ABC1234567.org.example.shared` and
 `group:ABC1234567.org.example.shared/`. Sign both apps with the same team.
 See the [Mac signing steps](https://exact.expo.dev/docs/reference/app-json/hosts-and-release#share-files-between-ios-apps).
@@ -6131,9 +6133,19 @@ in `app.json`. When the app links that provider, Exact requests the
 with the value `["Default"]`. Enable the capability for the app ID. When
 signing for an iOS device, use a provisioning profile that includes it.
 
-On macOS, Exact cannot embed the provisioning profile this provider
-needs. It refuses ad hoc signing, any `--sign-identity` and `exact dev macos`.
-Run `exact build macos --unsigned`, adding `--release` for a release.
+For a Mac release, use a Mac development profile and its signing identity.
+
+```sh
+exact build macos --release --profile direct --sign-identity "$IDENTITY" \
+  --provisioning-profile Probe.provisionprofile
+```
+
+Exact checks the profile against the app ID, team, certificate and restricted
+entitlements, then embeds it in `Contents/embedded.provisionprofile`.
+The profile must authorize `com.apple.developer.applesignin = ["Default"]`.
+The provider cannot run with ad hoc signing or `exact dev macos`.
+
+To sign externally, run `exact build macos --unsigned`, adding `--release` for a release.
 For example, the builder writes `Probe.entitlements.plist` beside
 `Probe.app`. It prints the plist path (`result.entitlements_path` with
 `--json`).
@@ -6207,10 +6219,10 @@ An app has one CloudKit container. The
 is `Production` in a distribution signature and `Development` in any other.
 Deploy the schema to production in the CloudKit Console before you ship.
 Turn on iCloud for the App ID, assign it the container and
-regenerate the provisioning profile. On iOS, signing refuses a profile that
-does not allow the service, the container and the environment. On macOS, run
-`exact build macos --unsigned` and sign externally with a matching embedded
-profile. Add `--release` for `Production`. The grant adds no push
+regenerate the provisioning profile. On iOS and macOS, signing checks that
+the profile allows the service, container and environment. For a direct Mac
+release, run `exact build macos --release --profile direct --sign-identity "$IDENTITY" --provisioning-profile Notes.provisionprofile`.
+For external signing, use `--unsigned`. The grant adds no push
 notifications. On other hosts, select
 a module without the grant, which can reach the container through
 [CloudKit Web Services](https://developer.apple.com/library/archive/documentation/DataManagement/Conceptual/CloudKitWebServicesReference/).
@@ -6259,7 +6271,8 @@ on iCloud for the App ID, assign it the container and regenerate the
 provisioning profile. Signing refuses a profile that lacks a value, and names
 the container.
 
-On the Mac, inspect `entitlements` in `exact build macos --unsigned --plan --json`.
+For a direct Mac release, use the same signing options as for CloudKit.
+For external signing, inspect `entitlements` in `exact build macos --unsigned --plan --json`.
 Run the same command without `--plan` to write the app and the plist at
 `entitlements_path`. The plist requests `Development` by default and
 `Production` with `--release`. Have your signer verify that the profile allows
