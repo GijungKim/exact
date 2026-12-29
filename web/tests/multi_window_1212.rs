@@ -906,7 +906,7 @@ component NotFound
         if (w0 < 200 || w1 < 200) throw Error(`minPane violated at 1000px: w0=${{w0}} w1=${{w1}}`);
         if (detailOffset !== w0 + w1) throw Error(`offset mismatch: ${{detailOffset}} vs ${{w0}}+${{w1}}`);
         if (1000 - detailOffset < 240) throw Error(`detail width starved at 1000px: detail=${{1000 - detailOffset}} (w0=${{w0}}, w1=${{w1}})`);
-        if (px(host, '--exact-detail-offset') !== detailOffset) throw Error('host detail offset mismatch');
+        if (host.style.getPropertyValue('--exact-detail-offset')) throw Error('the detail offset reaches unrelated siblings');
         const max0 = Number(sepFor('folders').getAttribute('aria-valuemax'));
         const max1 = Number(sepFor('notes').getAttribute('aria-valuemax'));
         // The second list gives way to the first, down to its minimum.

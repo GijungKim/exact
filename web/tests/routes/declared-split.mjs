@@ -125,6 +125,7 @@ export function declaredSplitTests({ test, afterAll }) {
     await page.mouse.up();
     assert.equal(await separator.getAttribute('aria-valuenow'), '300');
     await check(true);
+    assert.equal((await page.locator('[data-route-split-empty]').boundingBox()).x, 300);
     await resizeAndPaint(page, 699);
     await check(false);
     await list.click();

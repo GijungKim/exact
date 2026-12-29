@@ -356,7 +356,7 @@ function routeSplitPlace(root,host,stack,w,fold){
       if(node.matches('[data-route-split-empty]'))routeSplitInert(node,!!modal);
     }
   }/*}else{*//*}split-overlay*/
-  splitStyle(host)?.setProperty('--exact-detail-offset',offset+'px');
+  if(hasEmpty)splitStyle(host)?.setProperty('--exact-detail-offset',offset+'px');
   routeSplitShown=routeSplitPanes.length>0;
   /*split-resize{*/for(const node of [host,...routeSplitNodes.values()]){
     const style=splitStyle(node);
