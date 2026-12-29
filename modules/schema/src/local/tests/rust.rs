@@ -452,7 +452,7 @@ fn a_rust_provider_answers_calls_and_streams() {
         let api = generate(codes, target).unwrap();
         for part in [
             "fn codes(&mut self, context: &Context, args: CodesArgs, sender: Sender<Codes>) -> Result<(), String>;",
-            "Operations::codes(self,context,args,context.sender()?)",
+            "Operations::codes(self,context,args,context.sender()?).map(Json::from)",
             r#""codes" => &["from"],"#,
         ] {
             assert!(api.contains(part), "{api}");

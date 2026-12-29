@@ -119,7 +119,12 @@ pub(super) fn operations(
             true => ",context.sender()?",
             false => "",
         };
-        writeln!(out,"}}; args.validate()?; let result = Operations::{}(self,context,args{sender})?; Ok(Json::from(result)) }}",snake_ident(&op.name)).unwrap();
+        let name = snake_ident(&op.name);
+        writeln!(
+            out,
+            "}}; args.validate()?; Operations::{name}(self,context,args{sender}).map(Json::from) }}"
+        )
+        .unwrap();
     }
     out.push_str("_=>Err(\"unknown module method\".into()),\n}\n}\n}\n");
     Ok(())
