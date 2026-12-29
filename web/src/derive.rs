@@ -346,27 +346,37 @@ fn check_read(plan: &Plan, id: u32) -> bool {
 // A direct projection carries exactly the value read. Aliases and dynamic
 // indexing retain their whole input; unioning both branches remains sound.
 fn projected(ops: &[Instruction], mut value: String, collection: bool) -> String {
-    let mut rest = ops;
-    if value == "nav"
-        && rest.first().is_some_and(|i| {
-            i.op == Opcode::Call
-                && exact_plan::Stdlib::from_wire(i.args[0] as u8) == Some(exact_plan::Stdlib::Top)
-        })
-    {
+    let calls = |i: &Instruction, f: Stdlib| i.op == Opcode::Call && i.args[0] == f as u64;
+    let mut reads = ops.iter().peekable();
+    if value == "nav" && reads.next_if(|i| calls(i, Stdlib::Top)).is_some() {
         value = "routeTop()".into();
-        rest = &rest[1..];
     }
-    let mut reads = rest.iter().peekable();
     while let Some(i) = reads.next_if(|i| i.op == Opcode::Field) {
         value.push_str(&format!("?.[{}]", i.args[0]));
     }
-    if let Some(i) = reads.next_if(|i| collection && i.op == Opcode::Call) {
-        match Stdlib::from_wire(i.args[0] as u8) {
-            Some(Stdlib::Length | Stdlib::IsEmpty) => value.push_str("?.length"),
-            Some(Stdlib::First) => value.push_str("?.[0]"),
-            _ => {}
-        }
+    if !collection {
+        return value;
     }
+    let stack = value == "nav" && reads.next_if(|i| calls(i, Stdlib::Stack)).is_some();
+    let Some(i) = reads.next() else {
+        return value;
+    };
+    let field = if calls(i, Stdlib::Length) || calls(i, Stdlib::IsEmpty) {
+        "?.length"
+    } else if calls(i, Stdlib::First) {
+        "?.[0]"
+    } else if i.op == Opcode::Number
+        && i.number == f64::from(i.number as u32)
+        && reads.next().is_some_and(|op| calls(op, Stdlib::At))
+    {
+        &format!("?.[{}]", i.number as u32)
+    } else {
+        return value;
+    };
+    if stack {
+        value.push_str(".stack");
+    }
+    value.push_str(field);
     value
 }
 

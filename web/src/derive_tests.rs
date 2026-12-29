@@ -281,6 +281,25 @@ if([0,1,2].some(id=>$work.derives[id]!==3))process.exit(1);
 }
 
 #[test]
+fn a_route_summary_tracks_only_the_first_visit_and_the_stack_length() {
+    let compiled = contract::compile(
+        r#"routes nav:
+  home "/" render=build
+component App:
+  derive summary = (stack(nav).at(0) ?? top(nav)).name
+  derive count = stack(nav).length
+  view:
+    text summary
+"#,
+    )
+    .unwrap();
+    let plan = Plan::new(&compiled);
+    let deps = |id: usize| inputs(&plan, plan.derives[id].body, &Scope::default()).unwrap();
+    assert_eq!(deps(0), ["nav.stack?.[0]", "routeTop()?.[1]"]);
+    assert_eq!(deps(1), ["nav.stack?.length"]);
+}
+
+#[test]
 #[ignore = "hourly: field paths and conservative reads keep their outcomes"]
 fn field_paths_and_conservative_reads_keep_their_outcomes() {
     let plain = runtime(false, false, false);
@@ -295,6 +314,8 @@ fn field_paths_and_conservative_reads_keep_their_outcomes() {
             vec![3, 3, 7],
             2,
         ),
+        ("box.items.at(0) ?? 0", vec![3, 3, 7], 2),
+        ("box.items.at(2) ?? 0", vec![0, 0, 1], 2),
         ("selected ? box.inner.value : box.other", vec![1, 1, 2], 3),
         (
             "match box.items.at(index) { case some(n) => n, case none => 0 }",
