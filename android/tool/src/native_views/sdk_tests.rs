@@ -777,6 +777,20 @@ fn seeded_aapt2_component_preview_uses_the_final_package_and_approved_rtl() {
     assert!(fs::read_to_string(out.join("release.kt"))
         .unwrap()
         .contains(&expected));
+
+    // Private activities still need the final package to check and expand task names.
+    for task in [format!("{package}.ring"), "${applicationId}.ring".into()] {
+        library(&format!(
+            r#"<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+                <application><activity android:name="sdk.Callback" android:taskAffinity="{task}"/></application>
+            </manifest>"#
+        ));
+        let private = tmp.path().join(&task);
+        stage_android_native_views(&plan, &root, &private).unwrap();
+        assert!(!private.join("component-digest").exists());
+        let tree = linked_manifest(&private, &package);
+        assert!(tree.contains(&format!("{package}.ring")), "{tree}");
+    }
 }
 
 const RECORDER: &str = r#"<service android:name="exact.local.one.Recorder$Service" android:exported="false" android:foregroundServiceType="location|mediaPlayback" android:stopWithTask="false">"#;
