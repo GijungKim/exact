@@ -735,14 +735,20 @@ pub(crate) fn stage_or_check_with_cleartext(
             if pushes {
                 held.push_str("    private val push = exact.modules.exact_notifications.PushProvider(reminders)\n");
             }
-            for permission in permission {
-                for operation in [local::SCHEDULE, local::SUBSCRIBE] {
-                    if schema.operations.iter().any(|op| op.name == operation) {
-                        prompts.push_str(&prompt(id, operation, &permission));
+            for op in &schema.operations {
+                if op.requires_user_activation {
+                    presentations.push_str(&presented(
+                        id,
+                        &op.name,
+                        &kotlin_literals(&permission)?,
+                    ));
+                } else if matches!(op.name.as_str(), local::SCHEDULE | local::SUBSCRIBE) {
+                    for name in &permission {
+                        prompts.push_str(&prompt(id, &op.name, name));
                     }
                 }
-                permissions.insert(permission);
             }
+            permissions.extend(permission);
             let receiver = match targets[..] {
                 [_, _] => "(if (operation.contains(\"Push\", true)) push::invokeExact else reminders::invokeExact)".into(),
                 [one] => format!("{one}.invokeExact"),
