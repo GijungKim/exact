@@ -219,6 +219,16 @@ pub fn check_call_audio(plan: &Plan, manifest: &serde_json::Value) -> Result<(),
     Err(format!("{owner} also configures AVAudioSession. Remove it or the provider that requires device.calls."))
 }
 
+pub const ALARM_HOST_REQUIRED: &str = "The countdown in local/alarms needs the iOS development host pack with module linking. Use that pack without a second WidgetKit bundle or remove local/alarms.";
+
+pub fn alarm_countdown(app: &Path, plan: &Plan, module_host: bool) -> Result<bool, String> {
+    let selected = local::alarm_countdown(app, plan)?;
+    if selected && !module_host {
+        return Err(ALARM_HOST_REQUIRED.into());
+    }
+    Ok(selected)
+}
+
 pub(crate) fn classify_and_compile(
     req: &ClassifyRequest<'_>,
 ) -> Result<ClassifiedCompiled, StampError> {
@@ -383,7 +393,11 @@ fn classify_compiled(
         (None, None, Flavor::Release)
     };
 
-    let grants: Vec<String> = derive_plan_grants(&plan).into_iter().collect();
+    let mut grants = derive_plan_grants(&plan);
+    if alarm_countdown(req.app_dir, &plan, req.development_host.is_some()).map_err(invalid)? {
+        grants.insert(local::ALARMS.into());
+    }
+    let grants: Vec<String> = grants.into_iter().collect();
     let development = flavor == Flavor::Development;
     let mut plist = options_from_manifest(
         &manifest,
