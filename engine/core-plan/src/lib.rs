@@ -226,7 +226,7 @@ pub use sites::{
     needs_button_face, needs_button_metrics, needs_system_spacing, writes_system_spacing,
 };
 pub use sites::{
-    color_alpha, needs_color_well, needs_file_drops, needs_file_picker, needs_slider,
+    color_alpha, color_input, needs_color_well, needs_file_drops, needs_file_picker, needs_slider,
     needs_stepper, pushes_select,
 };
 pub use sites::{editor_sizing, literal_text};
