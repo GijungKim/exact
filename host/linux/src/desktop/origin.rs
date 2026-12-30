@@ -421,6 +421,13 @@ impl Backend for Device {
         Ok(())
     }
 
+    fn follow_hours(&mut self, hours: Option<language::Hours>) -> Result<(), String> {
+        if language::follow_collection(&mut self.session.engine.0, hours) {
+            self.settle()?;
+        }
+        Ok(())
+    }
+
     fn show_layers(&mut self, layers: Vec<exact_core_engine::ShownLayer>) {
         self.session.engine.0.engine_mut().show_layers(layers);
     }
