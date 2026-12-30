@@ -113,7 +113,8 @@ pub fn bake_at(bytes: &[u8], path: &str, hz: u32) -> std::result::Result<BakedMo
             .optional_list()
             .within("animations")
             .map_err(model_fault)?
-            .is_empty();
+            .is_empty()
+        || nodes(&json, true).is_ok_and(|(_, _, sources)| crate::gltf_morph::any(&json, sources));
     if animated {
         crate::gltf_motion::build(&json, &bin, path, hz)
     } else {
@@ -543,7 +544,7 @@ pub(crate) fn nodes(json: &Json, animated: bool) -> Located<Hierarchy> {
             return Err("node has a cycle or more than one parent").within(place);
         }
         seen[i] = true;
-        if (!animated && !n.get("skin").absent()) || !n.get("weights").absent() {
+        if !animated && !(n.get("skin").absent() && n.get("weights").absent()) {
             return Err("rigid nodes cannot name a skin or morph weights").within(place);
         }
         let matrix = matrix(n).within(place)?;
