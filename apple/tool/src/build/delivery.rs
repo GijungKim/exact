@@ -817,6 +817,7 @@ pub fn target_archive(plan: &CoreArchivePlan) -> Result<PathBuf> {
 #[derive(Clone, Copy)]
 pub(super) struct AccountArchive<'a> {
     pub app_socket: bool,
+    pub restoration_state: bool,
     pub catalogue: &'a str,
     pub archive: crate::selection::OriginArchive,
     pub origin: &'a origin::Origin,
@@ -932,6 +933,7 @@ fn archive_variant(
             account.is_some_and(|a| a.archive.root_settings),
             "-settings",
         ),
+        (account.is_some_and(|a| a.restoration_state), "-restore"),
         (account.is_some_and(|a| a.archive.wall_clock), "-clock"),
         (account.is_some_and(|a| a.archive.page), "-page"),
         (
@@ -1082,6 +1084,7 @@ fn archive_variant(
             (account.live_options, "exact_live_options"),
             (account.search_tokens, "exact_search_tokens"),
             (account.archive.root_settings, "exact_root_settings"),
+            (account.restoration_state, "exact_restoration_state"),
             (account.archive.wall_clock, "exact_wall_clock"),
             (
                 account.archive.page || account.archive.frame_counts,
