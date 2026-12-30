@@ -1155,7 +1155,12 @@ package, a Linux app can hold 32 MiB per picture and 64 MiB in total.
 The Linux build leaves out a picture that is larger, damaged or a symbolic
 link and names it in a warning. It stops if Contract names the picture. A Windows package can hold 64 MiB
 of pictures used only for copying. A picture shown on the page must also
-meet the display limits. On iOS, macOS and Windows, the copy is canceled if the app is in the background when the picture finishes loading or the clipboard has changed.
+meet the display limits.
+
+On iOS, macOS and Windows, the copy is canceled if the app is in the
+background when the picture finishes loading or the clipboard has changed.
+On Android, it fails if the app is in the background when the picture
+finishes loading. On Linux, it fails if the app's window is not active.
 
 A Windows Rust module can copy a capture from memory. List `local/snip`
 under `packages` and `clipboard.write` under `grants` in `app.json`.
@@ -1222,9 +1227,18 @@ component App:
     button (failed(copied) ? "Retry" : "Copy") press=copy
 ```
 
-On Windows, call `writeImage` from a Contract action. On the other hosts,
-you can also `await` it in `app.ts`. A file error
-leaves the clipboard unchanged and reports one of these codes.
+On Windows, call `writeImage` from a Contract action. On the other hosts, you
+can also `await` it in `app.ts` to learn whether the copy failed. A picture
+that the host cannot read or decode, or that is over a limit, leaves the
+clipboard unchanged.
+
+The error's `code` for such a picture depends on the host:
+
+- On Android, Linux and the web, it is one of the values below.
+- On iOS and macOS, it is `PAYLOAD_TOO_LARGE` for a picture over a limit. It
+  is `undefined` for an unreadable or damaged picture.
+
+Other failures can have no `code`. Show a general message for them.
 
 | Code | Reason |
 |---|---|
