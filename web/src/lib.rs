@@ -476,7 +476,8 @@ fn prepare_inner(
             Some(app_data::Input::TypeScript(modules, module)) => {
                 // bundle_local_esm already checks against the generated local module interfaces.
                 if !module.local_imports {
-                    type_warning = app_data::types::check(app, authored, map, &modules, None)?;
+                    type_warning =
+                        app_data::types::check(app, authored, map, &modules, None, None)?;
                 }
                 inputs.extend(modules);
                 app_module = module;
@@ -487,11 +488,18 @@ fn prepare_inner(
                 ts_sources,
                 file_name,
                 app_rs,
+                direct,
                 module,
             }) => {
                 if !ts_inputs.is_empty() && !module.local_imports {
-                    type_warning =
-                        app_data::types::check(app, authored, map, &ts_inputs, Some(&ts_sources))?;
+                    type_warning = app_data::types::check(
+                        app,
+                        authored,
+                        map,
+                        &ts_inputs,
+                        Some(&ts_sources),
+                        direct.as_ref(),
+                    )?;
                 }
                 inputs.extend(ts_inputs);
                 inputs.insert(file_name.into(), app_rs);
