@@ -315,9 +315,15 @@ fn concat_equality_and_order_keep_string_and_number_semantics() {
     let shared_s = Value::str_shared_for_tests("short");
     assert_eq!(equal(&inline_s, &shared_s), Some(true));
     assert!(equivalent(&inline_s, &shared_s));
-    let nan_opt = Value::some(Value::Number(f64::NAN));
-    assert_eq!(equal(&nan_opt, &nan_opt), Some(false));
-    assert!(equivalent(&nan_opt, &nan_opt));
+    for n in [f64::NAN, f64::from_bits(0xfff8_0000_0000_0042), -0.0] {
+        let option = Value::some(Value::Number(n));
+        let row = Value::record(vec![inline_s.clone(), option.clone()]);
+        let list = Value::list(vec![row.clone()]);
+        for value in [option, row, list] {
+            assert_eq!(equal(&value, &value), Some(!n.is_nan()));
+            assert!(equivalent(&value, &value));
+        }
+    }
     assert_eq!(equal(&Value::Number(-0.0), &Value::Number(0.0)), Some(true));
     assert!(!equivalent(&Value::Number(-0.0), &Value::Number(0.0)));
 
