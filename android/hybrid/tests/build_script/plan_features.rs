@@ -35,6 +35,7 @@ printf '%s' "$rustflags""#
     };
     let built = [
         "--has-visibility",
+        "--has-file-drops",
         "--has-sizing-titles",
         "--has-select",
         "--has-live-options",
@@ -69,6 +70,7 @@ printf '%s' "$rustflags""#
         built,
         [
             "--cfg exact_canvas_visibility ",
+            "--cfg exact_file_error --cfg exact_android_file_drops ",
             "--cfg exact_sizing_titles ",
             "--cfg exact_select_control ",
             "--cfg exact_live_options ",

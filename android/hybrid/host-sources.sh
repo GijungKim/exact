@@ -138,7 +138,11 @@ for f in "$host_dir"/*.kt; do
         BoundDashesStub.kt) [ "$bound_dashes" = 0 ] || f="$host_dir/vectors/BoundDashes.kt" ;;
         VectorLoopsStub.kt) [ "$vector_loops" = 0 ] || f="$host_dir/vectors/VectorLoops.kt" ;;
         ExactPickerHostStub.kt) [ "$has_date_picker" != 1 ] || f="$host_dir/pickers/ExactPickerHost.kt" ;;
-        FilePickerStub.kt) [ "$has_file_input" != 1 ] || f="$host_dir/pickers/FilePicker.kt" ;;
+        FileDropsStub.kt) [ "$has_file_drops" != 1 ] || f="$host_dir/pickers/FileDrops.kt" ;;
+        FilePickerStub.kt)
+            [ "$has_file_input$has_file_drops" = 00 ] || set -- "$@" "$host_dir/pickers/PickedFiles.kt"
+            [ "$has_file_input" != 1 ] || f="$host_dir/pickers/FilePicker.kt"
+            ;;
         ShowPickerStub.kt) [ "$has_show_picker" != 1 ] || f="$host_dir/pickers/ShowPicker.kt" ;;
         TimePickerStub.kt) [ "$has_time_picker" != 1 ] || f="$host_dir/pickers/TimePicker.kt" ;;
         SelectMenuStub.kt)
