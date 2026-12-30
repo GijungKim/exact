@@ -9,7 +9,6 @@ use providers::{
 pub(crate) mod activities;
 pub(crate) mod car;
 use crate::Result;
-use exact_grants::PlainHttp;
 use exact_module_schema::codegen::{declared_ids, id_type, kotlin_id};
 use exact_module_schema::local::bluetooth;
 use exact_module_schema::{local, BundleContribution, ModuleSchema, Target, TypeRef};
@@ -497,11 +496,15 @@ pub(crate) fn stage_or_check_with_cleartext(
     if offline {
         network::check_offline_with_app_code(plan, module, app_code_present, app_code_sends)?;
     }
-    let app_code_plain_http = match allow_cleartext {
-        true => PlainHttp::NONE,
-        false => crate::app_code::plain_http(app, &config)?,
+    let plain_http = if allow_cleartext {
+        None
+    } else {
+        let http = network::with_video(
+            crate::app_code::plain_http(app, &config)?,
+            exact_core_plan::native_tables::video_start(plan),
+        );
+        network::config(network::sends(module)?, &http)
     };
-    let plain_http = network::config(network::sends(module)?, &app_code_plain_http);
     let picture = exact_core_plan::native_tables::android_picture(plan);
     let rtl = out.is_some() && crate::hybrid_verify::rtl_locale(plan);
     let car = car::declared(app, &config)?;
