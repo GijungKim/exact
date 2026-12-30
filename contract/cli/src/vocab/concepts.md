@@ -2739,4 +2739,4 @@ component App:
 - On the web, `pickFiles(files)` in the page module receives the browser's `File` objects, which
   `crypto.subtle.digest` can hash (`web/DATA.md#trusted-browser-sources`).
 - On Windows, `multiple` takes up to 64 files at once. To take every matching file of a folder, use
-  `webkitdirectory=true`, on every host but Android.
+  `webkitdirectory=true` on every host.
