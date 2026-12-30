@@ -811,7 +811,7 @@ private let macSendSplitWidth = ";
         "Pictures" => Some("-lLocalLibrary"),
         "Pads" => Some("-lLocalGamepad"),
         "Definitions" => Some("-lExactDictionary"),
-        "Pasteboard" | "Article" | "Copied" => Some("-lExactClipboard"),
+        "Pasteboard" | "Article" | "Copied" | "ListPaste" => Some("-lExactClipboard"),
         _ => None,
     } {
         compile
