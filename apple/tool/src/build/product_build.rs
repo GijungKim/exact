@@ -1078,6 +1078,7 @@ pub(super) fn link(inputs: BuildInputs<'_>, action: BuildAction<'_>) -> Result<O
         own.select_plan_updates(
             own.config.uikit.delivery_check || is_resident,
             app_bytecode.as_deref(),
+            &mut registry,
         );
         auth = auth::prepare(&manifest, &mut header, &mut sources)?;
         sources.swift(hooks.test_identifiers, "accessibility/TestIdentifiers");
