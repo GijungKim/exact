@@ -1083,9 +1083,9 @@ fn prepare_inner(
         local_sites,
         ..
     } = out;
-    for (selected, node) in local_sites.into_iter().zip(plan.nodes.iter()) {
+    for (idx, (selected, node)) in local_sites.into_iter().zip(plan.nodes.iter()).enumerate() {
         if !selected {
-            census.unshown(&node);
+            census.unshown(exact_plan::NodesId(idx as u32), &node);
         }
     }
     census.cold_documents = colds;
