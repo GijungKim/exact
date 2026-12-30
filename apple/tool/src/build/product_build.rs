@@ -277,6 +277,11 @@ pub(super) fn link(inputs: BuildInputs<'_>, action: BuildAction<'_>) -> Result<O
         sources.swift(hooks.hrefs, "controls/LinkFeedbackControl");
         sources.swift(hooks.hrefs, "swift/Href");
         sources.swift(hooks.viewport, "swift/Viewport");
+        // A safe-area session can draw concentric cards without reading the window.
+        sources.swift(
+            hooks.viewport && enabled(selection::window_corners),
+            "display-corner/WindowCorners",
+        );
         if fold_env {
             sources.push(root().join("apple/fold/FoldHost.swift"));
             let preferences = enabled(selection::viewport_preferences);
