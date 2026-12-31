@@ -7293,7 +7293,6 @@ component T:
 
 ```text
 `current(x)` names one resource
-`…` is not a resource
 ```
 
 ## Lowering D to L
