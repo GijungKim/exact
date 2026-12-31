@@ -8,7 +8,7 @@ before adding a package to
 [`packages` in `app.json`](../contract/reference/APP-JSON.md#packages-and-modules).
 
 Beside them, `@exact/convex` is a TypeScript package for
-[live Convex queries and sign-in](../docs/site/pages/typescript.md#use-convex).
+[live Convex queries, sign-in, paged lists and file uploads](../docs/site/pages/typescript.md#use-convex).
 Import it in `app.ts` and leave it out of `packages`.
 
 ## Where packages run
