@@ -961,6 +961,10 @@ fn plain_windows_tests_name_the_build_prerequisites() {
         tools.contains("Windows tests") && source.contains("Windows tests"),
         "{tools} {source}"
     );
+    assert!(
+        tools.contains("`share`") && source.contains("`share`"),
+        "{tools} {source}"
+    );
 }
 
 fn reader() -> tempfile::TempDir {
@@ -1449,3 +1453,4 @@ fn clipboard_text_guide_links_only_the_text_reader() {
 }
 
 mod packages;
+mod share;

@@ -3037,7 +3037,7 @@ The field’s `maxlength` limits the person, not this text. An insertion leaves 
 
 ### Links, sharing and files
 
-On iOS, macOS and the web, declare `mutation outcome as shape string` and use
+On iOS, macOS, Windows and the web, declare `mutation outcome as shape string` and use
 `send outcome = share(url=link)` inside an action. Leave out `preview=` when using `send`.
 Disable the button with `disabled=pending(outcome)` while the sheet is open.
 
@@ -3047,6 +3047,8 @@ the mutation’s `then` action. Check the value there to keep the link available
 cancellation. A refused URL or a service error sets `failed(outcome)`.
 [On the web](../../@main/web/DATA.md#read-how-a-share-ended), a successful share gives
 `"handoff"` because the browser cannot confirm completion.
+[On Windows](platforms/windows.md#share-text-a-link-or-a-file), an app that takes the data
+without a report gives `"handoff"` too.
 
 To resume an action when a reader closes a web page, use
 [`openBrowser(url=link)`](../../@main/modules/PACKAGES.md#exactin-app-browser)
@@ -3069,7 +3071,7 @@ On Android, only a file input opens while it has `display="none"`.
 | `openURL(url)` | Opens an address in the browser or another app. | Web, iOS, macOS, Android, Windows, Linux [in most apps](platforms/linux.md#show-a-page-in-an-iframe) |
 | `canOpenURL(url, id)` | Checks a scheme in `open_url.schemes` without opening the URL. The named element’s `change` receives `"available"` or `"unavailable"`. | Standalone iOS and macOS |
 | `openURL(url, id)` | Opens the URL. The named element’s `change` receives `"opened"` if the system accepted the handoff or `"failed"` otherwise. | Standalone iOS and macOS |
-| `share(title=, text=, html=, url=, files=, preview=)` | Opens the share sheet. It needs `text`, `url` or `files`. `html` is a formatted version of `text` and needs it. `preview="#id"` shows that element in the sheet and does not send it, on iOS and macOS only. | Web, iOS, macOS, Android. The web and Android share `text` without `html`. In a browser without a share sheet nothing opens: call `copyText` where `canShare` of [`exactPage()`](../../@main/modules/BUILTINS.md#page-fields) is false. In `files`, iOS, macOS and Android accept `"#id"` pictures of visible elements. In a standalone iOS or macOS app without a collection, `"#id"` in `files` or `preview` can also name a [`template`](../../@main/modules/BUILTINS.md#open-a-link-and-share) outside the window. On iOS, the app must be built from source and cannot have `surfaces`, `worlds`, a shader canvas or a Canvas drawer. Standalone iOS and macOS apps also accept [app files with a read grant](../../@main/modules/BUILTINS.md#open-a-link-and-share). The web accepts [files that the app holds](../../@main/web/DATA.md#share-a-file). |
+| `share(title=, text=, html=, url=, files=, preview=)` | Opens the share sheet. It needs `text`, `url` or `files`. `html` is a formatted version of `text` and needs it. `preview="#id"` shows that element in the sheet and does not send it, on iOS and macOS only. | Web, iOS, macOS, Android, Windows. The web and Android share `text` without `html`. In a browser without a share sheet nothing opens: call `copyText` where `canShare` of [`exactPage()`](../../@main/modules/BUILTINS.md#page-fields) is false. In `files`, iOS, macOS and Android accept `"#id"` pictures of visible elements. In a standalone iOS or macOS app without a collection, `"#id"` in `files` or `preview` can also name a [`template`](../../@main/modules/BUILTINS.md#open-a-link-and-share) outside the window. On iOS, the app must be built from source and cannot have `surfaces`, `worlds`, a shader canvas or a Canvas drawer. Windows and standalone iOS and macOS apps also accept [app files with a read grant](../../@main/modules/BUILTINS.md#open-a-link-and-share). The web accepts [files that the app holds](../../@main/web/DATA.md#share-a-file). |
 | `showFile(path, title=)` | Shows a file of the app in Quick Look, another app, a new tab or a download. The path starts with `app:/`. [Show a file](../../@main/modules/BUILTINS.md#show-a-file) explains the grant and the types. | Standalone iOS (without a collection, `worlds` or a Canvas drawer), standalone macOS (without a collection, `surfaces` or `worlds`), standalone Android, Windows from a press, and web with `shareFiles` in `app.ts` |
 | `saveFile(id, text=, suggestedName=)` | Saves text to a file that the person picks. It needs the `fs.write doc:/` grant. | macOS, Windows |
 | `saveFile(id, path, name)` | Saves a copy of a file that the app holds. | Web, in an app whose `app.ts` or [web module](../../@main/web/DATA.md) exports `saveFile` |

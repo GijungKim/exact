@@ -437,6 +437,37 @@ The build compiles the program on your computer, so it needs the tools that [an 
 
 For a count of unread notes, import `setAppBadge` and `clearAppBadge` from the same package in Contract. Call `setAppBadge(count=12)` to [show the number on the taskbar button](../../../@main/modules/PACKAGES.md#show-a-number-on-the-apps-icon). A count of zero or `clearAppBadge()` removes it. These calls use the same grant and need no toast or sender registration.
 
+## Share text, a link or a file
+
+`share` opens the share panel of Windows over the app's window, so a person can send a page to a nearby computer, a mail program or another app. `send outcome = share(…)` tells the page how it ended:
+
+```contract
+component App:
+  mutation outcome as shape string
+  action send:
+    send outcome = share(title="Trip plan", text="Two days on foot", url="https://example.com/trip")
+  view:
+    column gap=8 padding=16:
+      button "Share" press=send disabled=pending(outcome)
+      if failed(outcome):
+        text "The plan was not shared. Try again."
+      elif outcome == some("completed"):
+        text "Shared."
+      elif outcome == some("handoff"):
+        text "Passed to the other app."
+```
+
+- `"completed"`: the other app says that it has finished.
+- `"cancelled"`: the person closed the panel.
+- `"handoff"`: the person chose an app, came back to the window, and Windows did not say how it ended.
+- `failed(outcome)`: nothing was shared. The panel is already open, the window is behind another one, a file is missing, or this Windows has no panel. The app's log says which.
+
+Windows shows a title above what you share. Without `title=` it is the title of the window. An address that is no web page, such as `mailto:`, reaches the other app as text.
+
+To share a file, save it under `app:/data/`, set an `app.id` and add `"grants": ["fs.read app:/data"]` to `app.json`. Then pass its path, as in `share(files=["app:/data/trip.csv"])`. [Open a link and share](../../../@main/modules/BUILTINS.md#open-a-link-and-share) has the limits and the `canShareFiles` field. Windows shares no picture of an element (`files=["#card"]`) and takes no `preview=`.
+
+An app that calls `share` gets a program of its own, so the build needs the tools that [an app's own module](#call-win32) needs. `exact test --target windows` opens no panel.
+
 ## Hear a shortcut in any program
 
 A shortcut in `aria-keyshortcuts` works while the app's window has the focus. The `global-shortcuts` module hears one while the person works in another program. Install it from the app's folder:
