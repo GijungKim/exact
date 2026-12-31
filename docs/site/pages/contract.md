@@ -1197,6 +1197,47 @@ To switch servers without editing Contract, add `"env": ["API_BASE_URL"]` to `ap
 
 `exact check` and every build look first in the process environment, then in the [variant](../../@main/contract/reference/APP-JSON.md#install-a-development-build-beside-the-app) being built, then in `.env.local` and `.env` beside `app.json`. Supply the whole HTTP(S) base, including any path prefix, in the setting. Keep arguments in the endpoint path. The value ships with the app and stays fixed until you rebuild. Keep secrets out of it and leave `launch` off.
 
+#### Keep a list when one item is wrong
+
+An answer that does not match its type fails as a whole, so one unexpected item leaves the page without its list. Write `skip invalid` after a list type to leave out the items that do not match and keep the others. It goes after the type of a record field, before any default, or after the answer type of a source.
+
+```contract
+type Post = {
+  id: string,
+  text: string,
+}
+
+type Page = {
+  cursor: string?,
+  feed: Post[] skip invalid,
+}
+
+source timeline() -> Page:
+  url "https://api.example.com/timeline"
+
+component App:
+  resource page = timeline()
+  view:
+    column(gap=8):
+      if current(page):
+        for post in page.feed key=post.id:
+          text(post.text)
+        if page.feed.length == 0:
+          text("No posts yet")
+      if failed(page):
+        text("Could not load the posts.")
+```
+
+An item does not match when a value has the wrong type, a field is missing or a string is not a member of its enum. Exact logs one warning for each such list in an answer, in release builds too. It gives the number of items left out and the reason for the first, but no value from the answer:
+
+```text
+Page.feed left out 1 of 30 items. The first was item 4: field `text`: expected a string, got null.
+```
+
+If every item is wrong, the list is empty and the warning says that the declared type is probably wrong. A list over its maximum, such as `Post[50]`, still fails the answer. Read `cursor`, not the length of the list, to know whether there are more rows.
+
+The mark applies to an answer from HTTP or from `app.ts`. Data files, tool inputs, native modules and stored rows still have to match. A source that a synced collection reads cannot leave out rows, because the collection deletes the stored rows that an answer lacks.
+
 ### Read a resource
 
 A request that follows a form field, such as a search, can live in the root together with the field's `state`. Pass the state and the answer to the form as props.

@@ -151,7 +151,7 @@ With `by platform` at the end of the line, a build for iOS reads `parts.ios.cont
 
 ```text
 type          = "type" NAME "=" "{" member-field { ( "," | ";" | NL ) member-field } [ "," ] "}" ;
-member-field  = NAME ":" type-expr [ where ] [ "=" field-default ] ;
+member-field  = NAME ":" type-expr [ where ] [ "skip" "invalid" ] [ "=" field-default ] ;
 field-default = [ "-" ] NUMBER | STRING | "true" | "false" | "none" | "[" "]" ;
 variant-field = NAME ":" type-expr ;
 enum          = "enum" NAME "=" ( cases | strings ) ;
@@ -238,10 +238,11 @@ A declaration in a component hides file-level `data` of the same name only in th
 ```text
 source      = "source" NAME "(" [ params ] ")"
               ( "->" type-expr | "as" ( "shape" type-expr | "remote" "X3RS" ) )
+              [ "skip" "invalid" ]
               block(source-line) ;
 api         = "api" NAME block( source-line | endpoint ) ;
 endpoint    = "source" NAME "(" [ params ] ")" ( "->" type-expr | "as" "shape" type-expr )
-              [ block( verb-line | source-line ) ] ;
+              [ "skip" "invalid" ] [ block( verb-line | source-line ) ] ;
 verb-line   = ( "get" | "post" | "patch" | "put" | "delete" ) STRING NL ;
 source-line = ( "url" STRING
               | "socket" NAME
