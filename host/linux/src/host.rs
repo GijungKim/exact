@@ -742,6 +742,8 @@ impl<
                 }
             }
             let called = !calls.is_empty();
+            #[cfg(feature = "data-actor")]
+            let called = self.run_actor(&mut calls, streams && turn == 0) || called;
             // No display of this host has a motion sensor.
             #[cfg(feature = "motion-answer")]
             let called = {
