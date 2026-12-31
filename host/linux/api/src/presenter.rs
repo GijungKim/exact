@@ -306,6 +306,10 @@ pub(super) fn package_protocol(app: &App, plan: &Plan) -> String {
     }
     if context_menus(plan) {
         protocol.push_str("-context");
+        // An older presenter would run the action without its `PointerEvent`.
+        if plan.takes_event_record(exact_plan::EventKind::Contextmenu, 0) {
+            protocol.push_str("-record");
+        }
     }
     if super::panels(plan) {
         protocol.push_str("-panels");
