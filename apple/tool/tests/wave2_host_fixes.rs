@@ -587,6 +587,7 @@ fn chrome_bar_sources() -> (String, String, Vec<PathBuf>) {
         "../controls/RepeatTap.swift",
         "../controls/BarSelect.swift",
         "../title/TitleEditor.swift",
+        "../title/TitleMenu.swift",
         "../title/TitleSegments.swift",
         "../keyboard/CommandTarget.swift",
         "../title/BackTitle.swift",
