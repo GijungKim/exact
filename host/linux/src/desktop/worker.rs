@@ -345,10 +345,10 @@ pub(super) fn drive<const MOTION: bool, B: Backend>(
         #[cfg(feature = "videos")]
         let mut seeks = Vec::new();
         #[cfg(feature = "videos")]
-        let videos = std::cell::OnceCell::new();
-        // The last visit of the screens that expired.
-        #[cfg(all(feature = "videos", feature = "account"))]
-        let mut retired = 0;
+        #[cfg_attr(not(feature = "signed-live"), expect(unused_mut))]
+        let mut videos = std::cell::OnceCell::new();
+        #[cfg(feature = "videos")]
+        let mut fence = video::Fence::default();
         #[cfg(feature = "surfaces")]
         let mut drawn = surface::Told::default();
         let mut hold = None;
@@ -479,7 +479,7 @@ pub(super) fn drive<const MOTION: bool, B: Backend>(
                     #[cfg(feature = "videos")]
                     {
                         seeks.clear();
-                        retired = visits.serial;
+                        fence.retire(visits.serial);
                     }
                     let blank = Frame {
                         size: (1, 1),
@@ -547,6 +547,12 @@ pub(super) fn drive<const MOTION: bool, B: Backend>(
             #[cfg(feature = "signed-live")]
             if step != Step::None {
                 changed = true;
+                #[cfg(feature = "videos")]
+                match step {
+                    Step::Freeze => fence.freeze(),
+                    Step::Resume => queued.extend(fence.resume()),
+                    _ => {}
+                }
                 if step == Step::Replace {
                     // An update can bring the first read of the orientation.
                     let now = host.surface().engine.viewport_sample().preferences;
@@ -564,6 +570,12 @@ pub(super) fn drive<const MOTION: bool, B: Backend>(
                     hold = None;
                     last_positions = None;
                     edit = 0;
+                    #[cfg(feature = "videos")]
+                    {
+                        videos.take();
+                        seeks.clear();
+                        fence.retire(visits.serial);
+                    }
                 }
             }
             let palette = appearance::resolve(host.surface().engine.app_scheme(), seen.system);
@@ -1026,14 +1038,13 @@ pub(super) fn drive<const MOTION: bool, B: Backend>(
                     host.input(action)?;
                     continue;
                 }
-                // The next screen can give its video the same node and generation.
                 #[cfg(all(feature = "videos", feature = "account"))]
-                Action::Played(event) if event.target.visit <= retired || screen.expired() => {
-                    continue
-                }
+                Action::Played(_) if screen.expired() => continue,
                 #[cfg(feature = "videos")]
-                Action::Played(_) => {
-                    host.input(action)?;
+                Action::Played(event) => {
+                    if let Some(action) = fence.pass(event) {
+                        host.input(action)?;
+                    }
                     continue;
                 }
                 #[cfg(feature = "notifications")]
