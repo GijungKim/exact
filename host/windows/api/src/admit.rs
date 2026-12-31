@@ -12,6 +12,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 mod family;
 mod menus;
+mod paste;
 pub(crate) mod protocol;
 mod styles;
 use menus::{hint, Menus, MENU};
@@ -325,6 +326,7 @@ const COMMANDS: &[(&str, u64)] = &[
     ("requestFullscreen", 0),
     ("exitFullscreen", 0),
     ("blur", 0),
+    ("blur", 1),
     ("copyText", 1),
     ("openURL", 1),
     ("saveFile", 4),
@@ -366,6 +368,7 @@ const STANDARD: &[&str] = &[
     "key targets",
     "focus targets",
     "the focus of a field",
+    "a paste into a field",
     "event streams",
     "packed fonts",
     "the marks of a slider",
@@ -1041,6 +1044,13 @@ pub fn admit(plan: &Plan, app: &App) -> Result<Runner, Vec<Refusal>> {
             if matches!(handler.event, EventKind::Focus | EventKind::Blur)
                 && owner.is_some_and(field)
             {
+                continue;
+            }
+            if handler.event == EventKind::Paste {
+                let node = owner.map(|n| NodesId(n as u32));
+                if let Some(why) = paste::refusal(plan, node, &handler) {
+                    report.refuse(why.into(), node.map(AdmissionSite::Node));
+                }
                 continue;
             }
             let swipe = handler.event == EventKind::Toggle

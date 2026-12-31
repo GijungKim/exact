@@ -829,7 +829,7 @@ impl Program {
             #[cfg(feature = "outside")]
             ("showFile", 2) if C::OUTSIDE && C::FILE_VIEWER => false,
             #[cfg(feature = "outside")]
-            ("openURL" | "setScheme", 1) | ("blur", 0) if C::OUTSIDE => false,
+            ("openURL" | "setScheme", 1) | ("blur", 0 | 1) if C::OUTSIDE => false,
             #[cfg(feature = "player")]
             ("fastSeek", 2) if C::MEDIA_SEEK && C::MEDIA_TIME => false,
             #[cfg(feature = "text-export")]

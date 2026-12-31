@@ -2131,9 +2131,25 @@ On iOS, omit the `error` action. If any file cannot be copied, the target receiv
 | --- | --- | --- | --- | --- |
 | `copy` | A text field, or an element that takes the focus (`tabindex`) | | `ClipboardEvent` | Web |
 | `cut` | An element that takes the focus (`tabindex`) | | `ClipboardEvent` | Web |
-| `paste` | A `textarea` or text `input`. On the web also an element that takes the focus (`tabindex`). On iOS and macOS also a virtualized `list` with `bind`. | | `ClipboardEvent` | Web, iOS, macOS. On the web, an action that reads `files` needs [a module that picks files](../../@main/web/DATA.md). |
+| `paste` | A `textarea` or text `input`. On the web also an element that takes the focus (`tabindex`). On iOS and macOS also a virtualized `list` with `bind`. | | `ClipboardEvent` | Web, iOS, macOS, Windows. On the web, an action that reads `files` needs [a module that picks files](../../@main/web/DATA.md). |
 
-`paste` is sent before the text goes into the field, unless files from an earlier paste are still being copied. Copied files, or a picture with no text beside it, arrive in `files` instead, and the field stays as it was. A picture arrives as `image.png`, but on iOS it keeps its format, such as `image.jpeg`, and its name if it has one. Each entry is a `Picked` record with the file’s name, type and size. Use `e.files.map(f => f.path)` for the paths. On iOS and macOS `path` names a copy, such as `app:/tmp/picked/…/report.pdf`. A local module needs `fs.read app:/tmp` to read it. The session or the system removes these copies, so move the ones the app keeps. An iOS or macOS app with an `origin` collection cannot use `paste`. On the web each entry is the record that the app’s `pickFiles` returns. To keep pasted text out of the field on the web, call `preventDefault()` in the action. A `password`, `search` or `multiple` input refuses `paste`, and so does the text field of an alert on iOS.
+`paste` is sent before the text goes into the field, unless files from an earlier paste are still being copied. Copied files, or a picture with no text beside it, arrive in `files` instead, and the field stays as it was. A picture arrives as `image.png`, but on iOS it keeps its format, such as `image.jpeg`, and its name if it has one. Each entry is a `Picked` record with the file’s name, type and size. Use `e.files.map(f => f.path)` for the paths. On iOS and macOS `path` names a copy, such as `app:/tmp/picked/…/report.pdf`. A local module needs `fs.read app:/tmp` to read it. The session or the system removes these copies, so move the ones the app keeps. An iOS or macOS app with an `origin` collection cannot use `paste`. On the web each entry is the record that the app’s `pickFiles` returns. A `password`, `search` or `multiple` input refuses `paste`, and so does the text field of an alert on iOS.
+
+To keep pasted text out of the field on the web and Windows, call `preventDefault()` in the action. This field takes a card number without the spaces that people copy with it:
+
+```contract
+component Card:
+  state number = ""
+  action typed(value: string):
+    number = value
+  action pasted(e: ClipboardEvent):
+    preventDefault()
+    number = e.text.replaceAll(" ", "")
+  view:
+    input value=number input=typed paste=pasted inputmode="numeric" aria-label="Card number"
+```
+
+On Windows, `paste` runs for Ctrl+V, Shift+Insert and **Paste** in the menu of the field, when the clipboard holds text. `e.html` is the formatted text, or `none` if there is none or it is over 1 MiB. `exact check windows` refuses `paste` on a `color` input and an action that reads `e.files` or `e.items`. To paste a picture there, call [`readImage`](../../@main/modules/PACKAGES.md#paste-a-picture) from a button. The text can show for a moment before `preventDefault()` takes it out again.
 
 A [bound list](interactions.md#long-and-grouped-lists) runs `paste` on Command-V while it has the focus, even without rows. It receives text, not files. `e.items` holds the `ClipboardItem` records that the same session last wrote with `writeItems`, or nothing once something else is on the clipboard. The web refuses `e.items`.
 
@@ -2821,7 +2837,7 @@ A host can accept a command and do nothing. For example, [`haptic`](interactions
 | --- | --- | --- |
 | `focus(id)` | Focuses an element. | All five, Windows |
 | `focus()` | Brings the app's window forward. | iOS, macOS, Android, Linux, Windows |
-| `blur()`, `blur(id)` | Removes focus. | All five. Windows accepts `blur()` without an argument. |
+| `blur()`, `blur(id)` | Removes focus. On the web, Android and Windows, `blur(id)` does nothing while another element has the focus. | All five, Windows |
 | `selectText(id)` | Focuses a field and selects its text. | All five |
 | `setSelectionRange(id, start, end[, direction])` | Selects a range. The direction is `"forward"`, `"backward"` or `"none"`. | Web, iOS, macOS, Android, Linux, Windows. iOS refuses the direction. On iOS, Android and Windows, call `focus(id)` first. Windows requires an `input` or `textarea` in the app and leaves marked text alone. In a Windows password field, a selection expands to whole bullets. A caret inside a bullet moves to its start. |
 | `setSelectionRange(id, at, at, affinity="upstream")` | Places a caret in a `textarea`. At a soft wrap, `"upstream"` chooses the end of the previous line and `"downstream"` the start of the next. Omit `affinity` for automatic placement. | iOS and macOS. The web has no equivalent. |
@@ -2985,7 +3001,7 @@ The field’s `maxlength` limits the person, not this text. An insertion leaves 
 
 | Command | Does | Hosts |
 | --- | --- | --- |
-| `preventDefault()` | Prevents the event's default action where the host supports it. | All five on `press`, `keydown`, `keyup`, `keycapture`, `contextmenu` and a dialog's `cancel`. On Windows it has an effect on `press`, `keydown` and a dialog's `cancel`. On iOS it also keeps the query in the `cancel` handler of a [route's `header`](navigation.md#put-controls-beside-the-search-field) search field. Web and macOS also accept it on pointer events and `wheel`. On macOS, call it before any branch in a `wheel` handler and in the `contextmenu` handler of selectable `text`. The web also accepts it on `beforeinput`, `beforeunload`, `copy`, `cut`, `paste` and `dragenter`, and macOS and Linux on `beforeunload`. On `drop`, `dragleave`, `scroll`, `hover`, `close`, `toggle` and focus events, the web accepts it without effect. |
+| `preventDefault()` | Prevents the event's default action where the host supports it. | All five on `press`, `keydown`, `keyup`, `keycapture`, `contextmenu` and a dialog's `cancel`. On Windows it has an effect on `press`, `keydown`, `paste` and a dialog's `cancel`. On iOS it also keeps the query in the `cancel` handler of a [route's `header`](navigation.md#put-controls-beside-the-search-field) search field. Web and macOS also accept it on pointer events and `wheel`. On macOS, call it before any branch in a `wheel` handler and in the `contextmenu` handler of selectable `text`. The web also accepts it on `beforeinput`, `beforeunload`, `copy`, `cut`, `paste` and `dragenter`, and macOS and Linux on `beforeunload`. On `drop`, `dragleave`, `scroll`, `hover`, `close`, `toggle` and focus events, the web accepts it without effect. |
 | `stopPropagation()` | Keeps the event from the elements around this one. | Web, iOS, macOS, Android and Linux on `keydown`, `keyup` and `keycapture`. Windows on `keydown`. Web and Windows also on `press`. Web also on `contextmenu` and pointer events, and on `focusin` and `focusout`, where it matters when an element around this one [reads `within`](#focus). On `copy`, `cut`, `paste`, `scroll`, `hover`, `close`, `toggle`, `focus` and `blur`, the web accepts it without effect. |
 
 ### Scrolling
