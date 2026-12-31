@@ -431,6 +431,26 @@ A `fn` can call other `fn`s, up to 32 deep. Every call counts the steps of the b
 
 A web page can write a long `fn` once and call it when that takes fewer bytes. Pages that use only simple scalar state and expressions that count list steps for paged resources keep the body at each call.
 
+A native build writes a `fn` out in each style that calls it. When those copies differ only in the values you pass, the app stores the code once and the values of each call. It does this for code of at least 1 KiB, in an app with at least 64 KiB of compiled code, if that makes the app 32 KiB or more smaller. In a large app, call one `fn` with different values, as these two boxes do, instead of writing a similar `fn` for each:
+
+```contract
+fn ring(score: number, silver: number, gold: number) -> number:
+  let base = score >= silver ? 2 : 1
+  score >= gold ? base + 2 : base
+
+component App:
+  state score = 60
+  action add:
+    score = score + 20
+  view:
+    column gap=8:
+      button "Add 20" press=add
+      box width=80 height=40 border-color="gray" border-width=ring(score, 50, 90)
+      box width=80 height=40 border-color="gray" border-width=ring(score, 70, 120)
+```
+
+The first border starts at 2 and the second at 1. After two presses they are 4 and 2. The same holds for long actions, derives and component arguments. An app with a `collection` keeps every copy.
+
 To check a function each time the app compiles, add an [assertion](testing.md#check-values-when-the-app-compiles).
 
 ### Lists and strings
