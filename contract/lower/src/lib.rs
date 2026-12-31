@@ -1145,6 +1145,7 @@ fn lower_body<'a>(
             }
         }
     }
+    l.own_menu_captures()?;
     l.unsettle_late_properties();
     for (i, m) in root.mutations.iter().enumerate() {
         if let Some(&(Owner::Arm { tag, arm }, _)) = ex.requests.get(&m.name) {
