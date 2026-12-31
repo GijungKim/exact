@@ -43,7 +43,7 @@ pub enum Runner {
     /// Everything in `Streams`, and the client of WebSocket sources (LLP 1016.000 D14).
     Sockets,
     #[cfg(feature = "video")]
-    /// One bundled MP4, with a Windows frame server (LLP 1042).
+    /// Everything in `Sockets`, and the players of `video` (LLP 1042).
     Video,
 }
 
