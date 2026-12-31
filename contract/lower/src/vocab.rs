@@ -230,9 +230,9 @@ pub const COMPILE_ATTRS: &[CompileAttr] = &[
     },
     CompileAttr {
         name: crate::dataset::PAN_START,
-        accepts: r#""auto", or a side (left, right, top, bottom, inline-start, inline-end) and a positive length in px such as "inline-start 20px"; a literal or a choice between literals"#,
-        only: "an element with `pan` and no `gesture` on web, iOS, macOS or Android",
-        note: "The pan starts only if the finger or mouse lands inside the element's box, within that distance of that side. A drag that starts elsewhere calls none of its handlers and is left to a `pan` around the element. A pan that has started continues anywhere. With auto, the default, it can start at any point.",
+        accepts: r#""auto", "none", or a side (left, right, top, bottom, inline-start, inline-end) and a positive length in px such as "inline-start 20px"; a literal or a choice between literals"#,
+        only: "an element with `pan` and no `gesture` on web, iOS, macOS or Android. Use `none` on a layout box (such as a `row` or `column`), button or link inside it",
+        note: "The pan starts only if the finger or mouse lands inside the element's box, within that distance of that side. A drag that starts elsewhere calls none of its handlers and is left to a `pan` around the element. A pan that has started continues anywhere. With auto, the default, it can start at any point. A drag that starts on an element with none starts no `pan` around that element.",
     },
     CompileAttr {
         name: crate::dataset::FRAME_SIZING,

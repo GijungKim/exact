@@ -3036,6 +3036,35 @@ The distance is measured from the element's own box, where it is on the screen w
 
 Changing the band during a drag affects the next contact. On iOS, a swipe from the edge of a pushed page still gives the system Back gesture priority.
 
+### Keep a pan off a button
+
+A drag that starts on a button moves the `pan` around it, and the button gets no press. A click still presses it. To keep the pan from starting on an element, give that element `-exact-pan-start="none"`. In this panel, a drag from the card or the blank area moves the panel. The toolbar stays out of the pan.
+
+```contract
+component App:
+  state shift = 0
+  state status = "Idle"
+  action move(dx: number, dy: number):
+    shift = shift + dx
+  action settle(vx: number, vy: number):
+    shift = 0
+    status = "Released"
+  action open:
+    status = "Opened"
+  action share:
+    status = "Shared"
+  view:
+    column width=300 height=200 touch-action="pan-y" translate=`${shift}px 0px`
+      pan=move
+      panrelease=settle
+      button "Open card" press=open height=80
+      row -exact-pan-start="none":
+        button "Share" press=share
+      text status
+```
+
+On iOS, macOS, Android and the web, put `none` on a layout box (such as a `box`, `row` or `column`) or a pressable element (such as a button or link). For text, a `scroll` or a `list`, put it on a `box` around the element. It stops each enclosing `pan` for contacts anywhere inside the box or control, even when the element is disabled. A `pan` inside it still works. The value can be a choice, such as `(locked ? "none" : "auto")`, and the host reads it when the finger or mouse lands. `touch-action` still decides how the page scrolls. To turn off the pan of the element itself, use a condition in `pan`.
+
 ### Turn a pan off
 
 On the web, iOS and macOS, `pan=(off ? none : action)` turns the `pan` of an element off while the condition is true. This card stops taking grading drags while its owner draws on it, and the button in it still works:
