@@ -330,7 +330,7 @@ component App:
 fn rollback_restores_and_retirement_releases_the_cached_step_count() {
     let script = r#"
 let routeSeen=scopeNew();
-const read=n=>$derive(true,run=>derived(0,'',[n],()=>{$step(n);return 1},0,run));
+const read=n=>$derive(true,run=>derived('d|0|',[n],()=>{$step(n);return 1},0,run));
 read(3);
 cacheUndo=[];
 read(8);
