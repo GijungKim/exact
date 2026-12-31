@@ -142,6 +142,7 @@ const PROPS: &[PropId] = {
         NavigationScroll,
         NavigationSource,
         Virtualized,
+        KeepMounted,
         ListRows,
         ListItemKey,
         EstimatedItemHeight,
