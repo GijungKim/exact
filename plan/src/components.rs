@@ -292,6 +292,13 @@ impl Plan {
             })
     }
 
+    /// Whether the handler reads the last InputEvent field or forwards the record.
+    pub fn reads_selection_affinity(&self, handler: &super::HandlersRow) -> bool {
+        self.takes_record(core::iter::once(handler), 0, |id| {
+            self.reads_field(id, |field| field == 9)
+        })
+    }
+
     /// Whether an `input` handler uses `isComposing` or forwards the whole record.
     pub fn reads_composing(&self) -> bool {
         let inputs = self
