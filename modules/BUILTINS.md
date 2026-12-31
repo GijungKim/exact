@@ -88,11 +88,20 @@ component App:
   machine. [`exact test --target ios`](../docs/site/pages/testing.md#run-the-tests-as-another-platform)
   answers `"ios"`.
 
-`exact check` accepts every field below on iOS, Android, macOS, Linux and
-Windows, but a host returns a fixed value for a field it does not measure.
-The tables name the hosts that measure each field. The web refuses a field
-it does not provide. For browser behavior, see [Read the browser clock and
-color scheme](../web/AUTHORING.md#read-the-browser-clock-and-color-scheme).
+Unless a table says otherwise, `exact check` accepts every field below on iOS,
+Android, macOS, Linux and Windows, but a host returns a fixed value for a field
+it does not measure. The tables name the hosts that measure each field. The web
+refuses a field it does not provide.
+
+[`exactPage()`](#page-fields) has limits in some native apps. An iOS app with a
+[collection](../docs/site/pages/data.md#check-which-hosts-run-it) that works
+without sign-in can read only `platform`. `exact check linux` refuses
+`exactPage()` in an app with a collection, an account, `@exact/notifications`,
+`host.linux.drawing`, live activities, signed updates, server regions or a
+game.
+
+For browser behavior, see [Read the browser clock and color
+scheme](../web/AUTHORING.md#read-the-browser-clock-and-color-scheme).
 
 ### Clock fields
 
@@ -281,17 +290,18 @@ component App:
 | Field | Type | Measured on | Value elsewhere |
 |---|---|---|---|
 | `platform` | `string` | All | |
-| `visibilityState` | `string` | Web, iOS, Android, macOS, Windows | `"visible"` |
+| `visibilityState` | `string` | Web, iOS, Android, macOS, Windows, Linux (with [an icon in the panel](../docs/site/pages/platforms/linux.md#put-an-icon-in-the-panel)) | `"visible"` |
 | `hasFocus` | `bool` | Web, iOS, Android, macOS, Linux, Windows | `true` |
 | `canShare` | `bool` | Web | `true` on iOS, on macOS and in an Android app that calls `share`. `false` elsewhere |
 | `canShareFiles` | `bool` | iOS, macOS, Web | `false` |
 | `canSharePictures` | `bool` | None | `true` on iOS, on macOS and in an Android app that links picture sharing. `false` elsewhere |
 | [`pictureInPictureEnabled`](../web/INTERACTIONS.md#float-a-video) | `bool` | Web | `true` in an iOS, macOS or Android app that can float a video, `false` elsewhere |
+| [`screenCaptured`](#keep-a-screen-out-of-screenshots) | `bool` | iOS 17 and later, in a standalone app | `false`. An iOS app that is not standalone refuses it |
 | `onLine` | `bool` | Web | `true` |
 | `navigationType` | `string` | Web | `""` |
-| `name` | `string` | macOS (the window's name), Web (the tab's `window.name`) | `""` |
-| `persisted` | `bool` | macOS, Windows (with [`keepRunning`](../docs/site/pages/platforms/windows.md#keep-running-without-a-window) or [an icon in the notification area](../docs/site/pages/platforms/windows.md#put-an-icon-in-the-notification-area)) | `false`. The web refuses it |
-| `restores` | `number` | macOS, Windows (with [`keepRunning`](../docs/site/pages/platforms/windows.md#keep-running-without-a-window) or [an icon in the notification area](../docs/site/pages/platforms/windows.md#put-an-icon-in-the-notification-area)) | 0. The web refuses it |
+| `name` | `string` | macOS (the window's name), Web (the tab's `window.name`) | `""`. Refused in a multi-window macOS account collection |
+| `persisted` | `bool` | macOS, Linux (with [an icon in the panel](../docs/site/pages/platforms/linux.md#put-an-icon-in-the-panel)), Windows (with [`keepRunning`](../docs/site/pages/platforms/windows.md#keep-running-without-a-window) or [an icon in the notification area](../docs/site/pages/platforms/windows.md#put-an-icon-in-the-notification-area)) | `false`. The web refuses it |
+| `restores` | `number` | macOS, Linux (with [an icon in the panel](../docs/site/pages/platforms/linux.md#put-an-icon-in-the-panel)), Windows (with [`keepRunning`](../docs/site/pages/platforms/windows.md#keep-running-without-a-window) or [an icon in the notification area](../docs/site/pages/platforms/windows.md#put-an-icon-in-the-notification-area)) | 0. The web refuses it |
 | `frozen`, `canOpenFiles`, `iframePartition` | `bool` | None | `false`. The web refuses them |
 
 Because `onLine` is always `true` in a native app, handle a failed request
@@ -337,6 +347,11 @@ panel of the window is open, so an app that covers private content while
 `hasFocus` is `false` keeps its own alerts. In a Mac app that declares an
 origin collection, `visibilityState` stays `"visible"` and `hasFocus` stays
 `true`.
+
+On Linux, an app with [an icon in the
+panel](../docs/site/pages/platforms/linux.md#put-an-icon-in-the-panel) updates
+`visibilityState`, `persisted` and `restores` as the window hides and returns.
+`hasFocus` is `false` while the window is hidden.
 
 On Windows, `visibilityState` is `"hidden"` and `hasFocus` is `false` while the
 window is minimized, or while the app [keeps running without
