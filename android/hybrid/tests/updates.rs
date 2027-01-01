@@ -352,6 +352,7 @@ fn the_update_client_compiles_and_passes_on_the_jvm() {
     };
 
     let mut java = walk(&hybrid.join("../shell/java"), "java");
+    java.extend(walk(&hybrid.join("../shell/models"), "java"));
     java.extend(walk(&hybrid.join("tests/jvm/webkit_stubs"), "java"));
     javac(&[&android], &shell, &java);
     // The host with updates.
